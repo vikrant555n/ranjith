@@ -215,16 +215,18 @@
     return null;
   }
 
-  // Multiple mirror panels & dual 45-degree rotary switches
+  // Multiple mirror panels & 4 independent 45-degree rotary switches
   let mirrorAnglesDeg = [0, 0, 0, 0]; // [TL, BL, TR, BR] in degrees (multiples of 45)
   let mirrorDisplayAngles = [0, 0, 0, 0]; // smoothed angles in radians
-  let switchFlashes = [0, 0];
+  let switchFlashes = [0, 0, 0, 0];
 
   function mirrorSwitchPositions() {
     const sc = slagCorePos();
     return [
-      { id: 0, label: "SW-L", x: sc.x - 215, y: sc.y + 92, r: 21, group: [0, 1] },
-      { id: 1, label: "SW-R", x: sc.x + 215, y: sc.y + 92, r: 21, group: [2, 3] },
+      { id: 0, label: "SW-1", key: "1", x: sc.x - 275, y: sc.y - 42, r: 17, group: [0] },
+      { id: 1, label: "SW-2", key: "2", x: sc.x - 275, y: sc.y + 34, r: 17, group: [1] },
+      { id: 2, label: "SW-3", key: "3", x: sc.x + 275, y: sc.y - 42, r: 17, group: [2] },
+      { id: 3, label: "SW-4", key: "4", x: sc.x + 275, y: sc.y + 34, r: 17, group: [3] },
     ];
   }
 
@@ -237,8 +239,8 @@
     }
     switchFlashes[swIdx] = 0.35;
     addParticles(sw.x, sw.y, "#7fe9ff", 14, 160, 0.4);
-    addPopup(sw.x, sw.y - 28, `${sw.label}: ${mirrorAnglesDeg[sw.group[0]]}°`, "#7fe9ff");
-    playTone(swIdx === 0 ? 340 : 400, swIdx === 0 ? 480 : 560, 0.09, "square", 0.06);
+    addPopup(sw.x, sw.y - 24, `${sw.label}: ${mirrorAnglesDeg[sw.group[0]]}°`, "#7fe9ff");
+    playTone(320 + swIdx * 55, 460 + swIdx * 65, 0.09, "square", 0.06);
   }
 
   // Interactive Thread Anchor Points around the central bobbin (mouse connect)
@@ -642,12 +644,10 @@
       e.preventDefault();
       startGame();
     }
-    if (mode === "playing" && e.code === "KeyQ") {
-      toggleMirrorSwitch(0);
-    }
-    if (mode === "playing" && e.code === "KeyE") {
-      toggleMirrorSwitch(1);
-    }
+    if (mode === "playing" && (e.code === "Digit1" || e.code === "KeyQ")) toggleMirrorSwitch(0);
+    if (mode === "playing" && e.code === "Digit2") toggleMirrorSwitch(1);
+    if (mode === "playing" && (e.code === "Digit3" || e.code === "KeyE")) toggleMirrorSwitch(2);
+    if (mode === "playing" && e.code === "Digit4") toggleMirrorSwitch(3);
     if (mode === "title" && (e.code === "Space" || e.code === "Enter")) {
       e.preventDefault();
       startGame();
@@ -796,7 +796,7 @@
       while (diff < -Math.PI) diff += Math.PI * 2;
       mirrorDisplayAngles[i] += diff * Math.min(1, dt * 12);
     }
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 4; i++) {
       if (switchFlashes[i] > 0) switchFlashes[i] = Math.max(0, switchFlashes[i] - dt);
     }
     if (slagCore.hitCooldown > 0) slagCore.hitCooldown = Math.max(0, slagCore.hitCooldown - dt);
