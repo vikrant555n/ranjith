@@ -176,6 +176,52 @@
     woundThreads: [], // colours wound around the central bobbin
   };
 
+  // Interactive Thread Anchor Points around the central bobbin (mouse connect)
+  let threadPoints = [];
+  let threadLinks = []; // { a, b, color }
+  let selectedPoint = null;
+  let pointerY = H * 0.5;
+
+  function initThreadPoints() {
+    threadPoints = [];
+    threadLinks = [];
+    selectedPoint = null;
+    const colors = [
+      THREAD_COLORS[0].color,
+      THREAD_COLORS[1].color,
+      THREAD_COLORS[2].color,
+      THREAD_COLORS[0].color,
+      THREAD_COLORS[1].color,
+      THREAD_COLORS[2].color,
+    ];
+    for (let i = 0; i < 6; i++) {
+      threadPoints.push({
+        id: i,
+        angle: (i / 6) * Math.PI * 2 - Math.PI * 0.5,
+        dist: 112,
+        color: colors[i],
+      });
+    }
+  }
+
+  function getThreadPointPos(pt) {
+    const sc = slagCorePos();
+    return {
+      x: sc.x + Math.cos(pt.angle) * pt.dist,
+      y: sc.y + Math.sin(pt.angle) * pt.dist,
+    };
+  }
+
+  function findThreadPointAt(mx, my) {
+    for (const pt of threadPoints) {
+      const pos = getThreadPointPos(pt);
+      const dx = mx - pos.x;
+      const dy = my - pos.y;
+      if (dx * dx + dy * dy <= 22 * 22) return pt;
+    }
+    return null;
+  }
+
   function slagCorePos() {
     return { x: W * 0.5, y: H * 0.42, r: 44 };
   }
@@ -227,6 +273,7 @@
     }
   }
   initEmbers();
+  initThreadPoints();
 
   function spawnItem() {
     const laneCount = 3;
@@ -361,6 +408,7 @@
     trolley.carried = null;
     trolley.flash = 0;
     slagCore.woundThreads = [];
+    initThreadPoints();
 
     player.x = W * 0.5;
     player.y = catwalkY();
@@ -435,10 +483,50 @@
   canvas.addEventListener("pointermove", (e) => {
     pointerActive = true;
     pointerX = e.clientX;
+    pointerY = e.clientY;
   });
   canvas.addEventListener("pointerdown", (e) => {
     pointerActive = true;
     pointerX = e.clientX;
+    pointerY = e.clientY;
+
+    if (mode === "playing") {
+      const hitPt = findThreadPointAt(e.clientX, e.clientY);
+      if (hitPt) {
+        if (!selectedPoint) {
+          selectedPoint = hitPt;
+          playTone(420, 560, 0.08, "triangle", 0.07);
+        } else if (selectedPoint.id !== hitPt.id) {
+          const exists = threadLinks.some(
+            (l) => (l.a === selectedPoint.id && l.b === hitPt.id) || (l.a === hitPt.id && l.b === selectedPoint.id)
+          );
+          if (!exists) {
+            threadLinks.push({ a: selectedPoint.id, b: hitPt.id, color: selectedPoint.color });
+            const matched = selectedPoint.color === hitPt.color;
+            const bonus = (matched ? 250 : 75) * combo;
+            score += bonus;
+            if (matched) {
+              charge += 16;
+              slagCore.woundThreads.push(selectedPoint.color);
+              if (slagCore.woundThreads.length > 7) slagCore.woundThreads.shift();
+              combo = Math.min(8, combo + 1);
+            }
+            const pA = getThreadPointPos(hitPt);
+            addParticles(pA.x, pA.y, selectedPoint.color, matched ? 20 : 10, 180, 0.45);
+            addPopup(pA.x, pA.y - 16, matched ? `THREAD MATCH +${bonus}` : `LINKED +${bonus}`, selectedPoint.color);
+            playPour(matched ? combo : 1);
+            updateHUD();
+          }
+          selectedPoint = null;
+        } else {
+          selectedPoint = null;
+        }
+        return;
+      } else {
+        selectedPoint = null;
+      }
+    }
+
     pointerDown = true;
   });
   window.addEventListener("pointerup", () => { pointerDown = false; });
@@ -1110,6 +1198,63 @@
     ctx.restore();
   }
 
+  function drawThreadPointsAndLinks() {
+    if (mode !== "playing" && mode !== "title") return;
+
+    // Connected thread lines
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const l of threadLinks) {
+      const pA = getThreadPointPos(threadPoints[l.a]);
+      const pB = getThreadPointPos(threadPoints[l.b]);
+      ctx.strokeStyle = l.color;
+      ctx.shadowColor = l.color;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+    }
+
+    // Active preview line while selecting
+    if (selectedPoint && mode === "playing") {
+      const pS = getThreadPointPos(selectedPoint);
+      ctx.strokeStyle = selectedPoint.color;
+      ctx.shadowColor = selectedPoint.color;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pS.x, pS.y);
+      ctx.lineTo(pointerX, pointerY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.shadowBlur = 0;
+
+    // Anchor nodes around the central bobbin
+    for (const pt of threadPoints) {
+      const pos = getThreadPointPos(pt);
+      const isSelected = selectedPoint && selectedPoint.id === pt.id;
+      const r = isSelected ? 14 : 11;
+
+      ctx.fillStyle = "#1c120d";
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = isSelected ? 4 : 3;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, isSelected ? 6 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawPlayer() {
     ctx.save();
     ctx.translate(player.x, player.y);
@@ -1220,6 +1365,7 @@
 
     drawFoundryBackground();
     drawSlagBobbinMechanism();
+    drawThreadPointsAndLinks();
     drawItems();
     drawTrolleyAndBobbin();
     drawPlayer();
