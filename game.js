@@ -168,6 +168,8 @@
   let particles = [];
   let embers = [];
   let popups = [];
+  let slagCrusts = [];
+  let crustTimer = 2.5;
 
   // Central Molten-Slag Bobbin Mechanism
   const slagCore = {
@@ -460,6 +462,8 @@
     items = [];
     particles = [];
     popups = [];
+    slagCrusts = [];
+    crustTimer = 2.2;
     trolley.x = W * 0.5;
     trolley.vx = 0;
     trolley.cableLen = trolley.minLen;
@@ -478,6 +482,7 @@
     player.facing = 1;
     player.grounded = true;
     player.anim = 0;
+    player.invuln = 0;
 
     // Seed a couple of initial cores
     for (let i = 0; i < 4; i++) {
@@ -734,6 +739,57 @@
       player.grounded = true;
     }
     player.anim += dt * (Math.abs(player.vx) > 20 ? Math.abs(player.vx) * 0.032 : 2.2);
+    if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+    // Cooling slag crust obstacles along the catwalk
+    crustTimer -= dt;
+    if (crustTimer <= 0) {
+      const fromLeft = Math.random() < 0.5;
+      const spd = 110 + shift * 18 + Math.random() * 55;
+      slagCrusts.push({
+        x: fromLeft ? -48 : W + 48,
+        y: floorY,
+        w: 38 + Math.random() * 18,
+        h: 22 + Math.random() * 8,
+        vx: fromLeft ? spd : -spd,
+        cool: 0, // 0 = hot, 1 = cooled dark crust
+      });
+      crustTimer = Math.max(1.8, 3.6 - shift * 0.25) + Math.random() * 1.2;
+    }
+
+    for (let i = slagCrusts.length - 1; i >= 0; i--) {
+      const sc = slagCrusts[i];
+      sc.x += sc.vx * dt;
+      sc.cool = Math.min(1, sc.cool + dt * 0.12);
+      sc.y = floorY;
+      if (sc.x < -90 || sc.x > W + 90) {
+        slagCrusts.splice(i, 1);
+        continue;
+      }
+
+      // Check collision with player
+      if (player.invuln <= 0) {
+        const hitX = Math.abs(player.x - sc.x) < (sc.w * 0.45 + 10);
+        const hitY = player.y > sc.y - sc.h + 4;
+        if (hitX && hitY) {
+          lives -= 1;
+          combo = 1;
+          player.invuln = 1.2;
+          player.vy = -340;
+          player.grounded = false;
+          triggerShake(10, 0.3);
+          playExplosion();
+          addParticles(player.x, player.y - 12, "#ff5722", 22, 240, 0.55);
+          addPopup(player.x, player.y - 52, "SLAG CRUST!", "#ff5e57");
+          slagCrusts.splice(i, 1);
+          updateHUD();
+          if (lives <= 0) {
+            endGame("hull");
+            return;
+          }
+        }
+      }
+    }
 
     // Overhead trolley smoothly tracks above the player
     const txDiff = player.x - trolley.x;
@@ -1358,7 +1414,55 @@
     ctx.restore();
   }
 
+  function drawSlagCrusts() {
+    for (const sc of slagCrusts) {
+      ctx.save();
+      ctx.translate(sc.x, sc.y);
+      const halfW = sc.w * 0.5;
+      const heat = 1 - sc.cool;
+
+      // Subtle heat aura while still hot
+      if (heat > 0.15) {
+        const g = ctx.createRadialGradient(0, -sc.h * 0.4, 4, 0, -sc.h * 0.4, sc.w * 0.8);
+        g.addColorStop(0, `rgba(255, 90, 20, ${0.38 * heat})`);
+        g.addColorStop(1, "rgba(255, 60, 0, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, -sc.h * 0.4, sc.w * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Jagged cooling slag crust silhouette
+      ctx.fillStyle = "#2b1d19";
+      ctx.strokeStyle = heat > 0.35 ? "#ff6d1f" : "#5c4338";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-halfW, 0);
+      ctx.lineTo(-halfW + 6, -sc.h * 0.72);
+      ctx.lineTo(-halfW * 0.25, -sc.h);
+      ctx.lineTo(halfW * 0.2, -sc.h * 0.78);
+      ctx.lineTo(halfW - 6, -sc.h * 0.92);
+      ctx.lineTo(halfW, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cooling magma fissure cracks
+      ctx.strokeStyle = `rgba(255, 160, 45, ${0.25 + 0.75 * heat})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-halfW * 0.4, -4);
+      ctx.lineTo(-halfW * 0.15, -sc.h * 0.55);
+      ctx.lineTo(halfW * 0.15, -sc.h * 0.35);
+      ctx.lineTo(halfW * 0.35, -sc.h * 0.7);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawPlayer() {
+    if (player.invuln > 0 && Math.floor(worldTime * 16) % 2 === 0) return;
     ctx.save();
     ctx.translate(player.x, player.y);
     ctx.scale(player.facing, 1);
@@ -1471,6 +1575,7 @@
     drawThreadPointsAndLinks();
     drawItems();
     drawTrolleyAndBobbin();
+    drawSlagCrusts();
     drawPlayer();
     drawParticlesAndPopups();
 
