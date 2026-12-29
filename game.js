@@ -126,7 +126,9 @@
   let lives = 3;
   let coresDelivered = 0;
   let seamsCompleted = 0;
+  let level2Seams = 0;
   let level1Done = false;
+  let finalChallengeDone = false;
   let currentLevel = 1;
   const spoolMax = 6;
   let spoolThread = spoolMax;
@@ -241,6 +243,7 @@
     addParticles(sw.x, sw.y, "#7fe9ff", 14, 160, 0.4);
     addPopup(sw.x, sw.y - 24, `${sw.label}: ${mirrorAnglesDeg[sw.group[0]]}°`, "#7fe9ff");
     playTone(320 + swIdx * 55, 460 + swIdx * 65, 0.09, "square", 0.06);
+    checkFinalChallengeComplete();
   }
 
   // Interactive Thread Anchor Points around the central bobbin (mouse connect)
@@ -298,6 +301,7 @@
     charge += 35;
     coresDelivered += 1;
     seamsCompleted += 1;
+    if (currentLevel >= 2) level2Seams += 1;
     combo = Math.min(8, combo + 1);
     slagCore.flash = 0.7;
     triggerShake(7, 0.28);
@@ -313,6 +317,42 @@
     selectedPoint = null;
     updateHUD();
     checkLevel1Complete();
+    checkFinalChallengeComplete();
+  }
+
+  function getFinalChallengeStatus() {
+    const bobbinsDone = auxBobbins.length > 0 && auxBobbins.every((ab) => ab.connected);
+    const mirrorsDone = mirrorAnglesDeg.every((a) => a % 90 === 45);
+    const seamDone = level2Seams >= 1;
+    return { bobbinsDone, mirrorsDone, seamDone };
+  }
+
+  function checkFinalChallengeComplete() {
+    if (finalChallengeDone || currentLevel < 2 || mode !== "playing") return;
+    const st = getFinalChallengeStatus();
+    if (st.bobbinsDone && st.mirrorsDone && st.seamDone) {
+      finalChallengeDone = true;
+      mode = "levelcomplete";
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+      }
+      const badge = overlayLevelComplete.querySelector(".badge");
+      const title = overlayLevelComplete.querySelector("h2");
+      const sub = overlayLevelComplete.querySelector(".subtitle");
+      if (badge) badge.textContent = "FINAL CHALLENGE COMPLETE";
+      if (title) title.textContent = "CRUCIBLE MASTER";
+      if (sub) sub.textContent = "You linked both bobbins, aligned all 4 rotating mirrors, sealed the seam under limited spool, and survived the slag!";
+      lcScore.textContent = score.toLocaleString();
+      lcBest.textContent = bestScore.toLocaleString();
+      lcSeams.textContent = seamsCompleted;
+      lcCores.textContent = coresDelivered;
+      startBest.textContent = bestScore.toLocaleString();
+      if (btnContinue) btnContinue.textContent = "PLAY AGAIN";
+      hud.classList.add("hidden");
+      overlayLevelComplete.classList.remove("hidden");
+      playShiftUp();
+    }
   }
 
   function checkLevel1Complete() {
@@ -555,7 +595,9 @@
     lives = 3;
     coresDelivered = 0;
     seamsCompleted = 0;
+    level2Seams = 0;
     level1Done = false;
+    finalChallengeDone = false;
     currentLevel = 1;
     spoolThread = spoolMax;
     spawnTimer = 0.3;
@@ -602,17 +644,24 @@
 
   if (btnContinue) {
     btnContinue.addEventListener("click", () => {
+      if (finalChallengeDone) {
+        startGame();
+        return;
+      }
       currentLevel = 2;
+      level2Seams = 0;
       mode = "playing";
       shift = Math.max(2, shift);
       timeLeft = 60;
       crustTimer = 1.4;
       slagCrusts = [];
       items = [];
+      initAuxBobbins();
+      patternTimeLeft = getPatternTimeLimit(currentPattern());
       overlayLevelComplete.classList.add("hidden");
       hud.classList.remove("hidden");
       updateHUD();
-      showShiftBanner("LEVEL 2 — INFERNO FOUNDRY");
+      showShiftBanner("FINAL CHALLENGE — LEVEL 2");
       triggerShake(8, 0.35);
       playShiftUp();
     });
@@ -715,6 +764,7 @@
           addPopup(ap.x, ap.y - 38, `${hitAux.label} LINKED +${bonus}`, hitAux.color);
           playPour(combo);
           updateHUD();
+          checkFinalChallengeComplete();
         }
         selectedPoint = null;
         return;
@@ -1715,6 +1765,25 @@
     ctx.stroke();
     ctx.fillStyle = urgent ? "#ff6b60" : pSec <= 10 ? "#ff9c2a" : "#ffe066";
     ctx.fillText(`SEAM: ${prog.name} (${prog.done}/${prog.total}) • ${pSec}s`, sc.x, sc.y - 134);
+
+    // Final Challenge compact checklist in Level 2
+    if (currentLevel >= 2 && mode === "playing") {
+      const st = getFinalChallengeStatus();
+      const label =
+        `FINAL:  ${st.bobbinsDone ? "✓" : "○"} Bobbins   ` +
+        `${st.mirrorsDone ? "✓" : "○"} Mirrors (45°)   ` +
+        `${st.seamDone ? "✓" : "○"} Seam`;
+      ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(20, 10, 12, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(sc.x - 165, sc.y + 132, 330, 24, 12);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 130, 70, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#ffe6d5";
+      ctx.fillText(label, sc.x, sc.y + 148);
+    }
 
     // Connected thread lines
     for (const l of threadLinks) {
