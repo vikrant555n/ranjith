@@ -136,6 +136,14 @@
   let level1Done = false;
   let finalChallengeDone = false;
   let currentLevel = 1;
+  const MAX_LEVEL = 5;
+  const LEVEL_THEMES = [
+    { name: "AMBER FOUNDRY",       bg: ["#140b08", "#26120a", "#4a1b0c", "#7d2608"] },
+    { name: "INFERNO FOUNDRY",     bg: ["#12060c", "#380d14", "#6e1912", "#a8240b"] },
+    { name: "COBALT FORGE",        bg: ["#050b16", "#0b2242", "#0f3f6e", "#146b9e"] },
+    { name: "EMERALD SMELTER",     bg: ["#05140c", "#0c3320", "#135935", "#1c8a4b"] },
+    { name: "ROYAL GOLD CRUCIBLE", bg: ["#14081c", "#2f1142", "#5e1e6b", "#b87a14"] },
+  ];
   const spoolMax = 15;
   let spoolThread = spoolMax;
 
@@ -339,7 +347,7 @@
   }
 
   function checkFinalChallengeComplete() {
-    if (finalChallengeDone || currentLevel < 2 || mode !== "playing") return;
+    if (finalChallengeDone || currentLevel < MAX_LEVEL || mode !== "playing") return;
     const st = getFinalChallengeStatus();
     if (st.bobbinsDone && st.mirrorsDone && st.seamDone) {
       finalChallengeDone = true;
@@ -350,7 +358,7 @@
       }
       if (vicScore) vicScore.textContent = score.toLocaleString();
       if (vicBest) vicBest.textContent = bestScore.toLocaleString();
-      if (vicPhases) vicPhases.textContent = "2 / 2";
+      if (vicPhases) vicPhases.textContent = `${MAX_LEVEL} / ${MAX_LEVEL}`;
       if (vicSeams) vicSeams.textContent = seamsCompleted;
       startBest.textContent = bestScore.toLocaleString();
       hud.classList.add("hidden");
@@ -361,19 +369,30 @@
   }
 
   function checkLevel1Complete() {
-    if (level1Done || mode !== "playing") return;
-    if (seamsCompleted >= 1 || coresDelivered >= 2) {
+    if (level1Done || currentLevel >= MAX_LEVEL || mode !== "playing") return;
+    const ready = currentLevel === 1
+      ? (seamsCompleted >= 1 || coresDelivered >= 2)
+      : (level2Seams >= 1 || (auxBobbins.length > 0 && auxBobbins.every((ab) => ab.connected)));
+    if (ready) {
       level1Done = true;
       mode = "levelcomplete";
       if (score > bestScore) {
         bestScore = score;
         localStorage.setItem(BEST_KEY, String(bestScore));
       }
+      const nextLv = currentLevel + 1;
+      const badge = overlayLevelComplete.querySelector(".badge");
+      const title = overlayLevelComplete.querySelector("h2");
+      const sub = overlayLevelComplete.querySelector(".subtitle");
+      if (badge) badge.textContent = `LEVEL ${currentLevel} COMPLETE`;
+      if (title) title.textContent = `${LEVEL_THEMES[currentLevel - 1].name} CLEARED!`;
+      if (sub) sub.textContent = `Nice work, boss! Next up: Level ${nextLv} — ${LEVEL_THEMES[nextLv - 1].name}.`;
       lcScore.textContent = score.toLocaleString();
       lcBest.textContent = bestScore.toLocaleString();
       lcSeams.textContent = seamsCompleted;
       lcCores.textContent = coresDelivered;
       startBest.textContent = bestScore.toLocaleString();
+      if (btnContinue) btnContinue.textContent = `ENTER LEVEL ${nextLv}`;
       hud.classList.add("hidden");
       overlayLevelComplete.classList.remove("hidden");
       playShiftUp();
@@ -658,10 +677,11 @@
         startGame();
         return;
       }
-      currentLevel = 2;
+      currentLevel = Math.min(MAX_LEVEL, currentLevel + 1);
+      level1Done = false;
       level2Seams = 0;
       mode = "playing";
-      shift = Math.max(2, shift);
+      shift = Math.max(currentLevel, shift);
       timeLeft = 120;
       crustTimer = 2.6;
       slagCrusts = [];
@@ -671,7 +691,7 @@
       overlayLevelComplete.classList.add("hidden");
       hud.classList.remove("hidden");
       updateHUD();
-      showShiftBanner("FINAL CHALLENGE — LEVEL 2");
+      showShiftBanner(`LEVEL ${currentLevel} — ${LEVEL_THEMES[currentLevel - 1].name}`);
       triggerShake(8, 0.35);
       playShiftUp();
     });
@@ -1202,20 +1222,12 @@
 
   // Rendering
   function drawFoundryBackground() {
-    const isLv2 = currentLevel >= 2;
-    // Deep furnace wall gradient (Level 2 = Crimson Inferno)
+    const theme = LEVEL_THEMES[Math.min(LEVEL_THEMES.length - 1, currentLevel - 1)];
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    if (isLv2) {
-      bgGrad.addColorStop(0, "#12060c");
-      bgGrad.addColorStop(0.42, "#380d14");
-      bgGrad.addColorStop(0.8, "#6e1912");
-      bgGrad.addColorStop(1, "#a8240b");
-    } else {
-      bgGrad.addColorStop(0, "#140b08");
-      bgGrad.addColorStop(0.45, "#26120a");
-      bgGrad.addColorStop(0.82, "#4a1b0c");
-      bgGrad.addColorStop(1, "#7d2608");
-    }
+    bgGrad.addColorStop(0, theme.bg[0]);
+    bgGrad.addColorStop(0.45, theme.bg[1]);
+    bgGrad.addColorStop(0.82, theme.bg[2]);
+    bgGrad.addColorStop(1, theme.bg[3]);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
