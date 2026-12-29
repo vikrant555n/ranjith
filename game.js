@@ -128,7 +128,7 @@
   let seamsCompleted = 0;
   let level1Done = false;
   let currentLevel = 1;
-  const spoolMax = 8;
+  const spoolMax = 12;
   let spoolThread = spoolMax;
   let shakeTime = 0;
   let shakeMag = 0;
@@ -242,10 +242,14 @@
 
   // Target Seam Patterns (pairs of thread point IDs to connect)
   const SEAM_PATTERNS = [
-    { name: "CROSS",     edges: [[0, 3], [1, 4], [2, 5]] },
-    { name: "TRIANGLE",  edges: [[0, 2], [2, 4], [4, 0]] },
-    { name: "HOURGLASS", edges: [[0, 3], [1, 2], [4, 5]] },
-    { name: "HEX LOCK",  edges: [[0, 1], [2, 3], [4, 5]] },
+    { name: "CROSS",       edges: [[0, 3], [1, 4], [2, 5]] },
+    { name: "TRIANGLE",    edges: [[0, 2], [2, 4], [4, 0]] },
+    { name: "HOURGLASS",   edges: [[0, 3], [1, 2], [4, 5]] },
+    { name: "HEX LOCK",    edges: [[0, 1], [2, 3], [4, 5]] },
+    { name: "STAR WEAVE",  edges: [[0, 2], [2, 4], [4, 0], [1, 3], [3, 5], [5, 1]] },
+    { name: "DIAMOND WEB", edges: [[0, 1], [1, 3], [3, 4], [4, 0], [2, 5]] },
+    { name: "IRON KNOT",   edges: [[0, 3], [1, 4], [2, 5], [0, 2], [2, 4], [4, 0]] },
+    { name: "HEXAGRAM",    edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]] },
   ];
   let patternIndex = 0;
 
