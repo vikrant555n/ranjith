@@ -12,6 +12,7 @@
   const hudChargeText = document.getElementById("hud-charge-text");
   const hudChargeFill = document.getElementById("hud-charge-fill");
   const hudTime = document.getElementById("hud-time");
+  const hudSpool = document.getElementById("hud-spool");
   const hudLives = document.getElementById("hud-lives");
   const btnMute = document.getElementById("btn-mute");
 
@@ -118,6 +119,8 @@
   let timeLeft = 60;
   let lives = 3;
   let coresDelivered = 0;
+  const spoolMax = 8;
+  let spoolThread = spoolMax;
   let shakeTime = 0;
   let shakeMag = 0;
   let hitStop = 0;
@@ -228,6 +231,7 @@
 
     // Advance to next seam pattern
     patternIndex = (patternIndex + 1) % SEAM_PATTERNS.length;
+    spoolThread = Math.min(spoolMax, spoolThread + 2);
     threadLinks = [];
     selectedPoint = null;
     updateHUD();
@@ -433,6 +437,10 @@
     hudChargeText.textContent = `${pct}%`;
     hudChargeFill.style.width = `${pct}%`;
     hudTime.textContent = Math.max(0, Math.ceil(timeLeft));
+    if (hudSpool) {
+      hudSpool.textContent = `${spoolThread}/${spoolMax}`;
+      hudSpool.style.color = spoolThread === 0 ? "#ff5e57" : spoolThread <= 2 ? "#ff9c2a" : "#ffd166";
+    }
     hudLives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 3 - lives));
   }
 
@@ -447,6 +455,7 @@
     timeLeft = 60;
     lives = 3;
     coresDelivered = 0;
+    spoolThread = spoolMax;
     spawnTimer = 0.3;
     items = [];
     particles = [];
@@ -553,6 +562,14 @@
             (l) => (l.a === selectedPoint.id && l.b === hitPt.id) || (l.a === hitPt.id && l.b === selectedPoint.id)
           );
           if (!exists) {
+            if (spoolThread <= 0) {
+              const pA = getThreadPointPos(hitPt);
+              addPopup(pA.x, pA.y - 16, "SPOOL EMPTY!", "#ff5e57");
+              playTone(150, 90, 0.14, "square", 0.08);
+              selectedPoint = null;
+              return;
+            }
+            spoolThread = Math.max(0, spoolThread - 1);
             threadLinks.push({ a: selectedPoint.id, b: hitPt.id, color: selectedPoint.color });
             const matched = selectedPoint.color === hitPt.color;
             const bonus = (matched ? 250 : 75) * combo;
@@ -757,6 +774,7 @@
           trolley.carried = null;
           slagCore.woundThreads.push(th.color);
           if (slagCore.woundThreads.length > 7) slagCore.woundThreads.shift();
+          spoolThread = Math.min(spoolMax, spoolThread + 3);
           slagCore.flash = 0.5;
           const bonus = th.points * combo;
           score += bonus;
@@ -1046,6 +1064,7 @@
           trolley.carried = null;
           slagCore.woundThreads.push(th.color);
           if (slagCore.woundThreads.length > 7) slagCore.woundThreads.shift();
+          spoolThread = Math.min(spoolMax, spoolThread + 3);
           slagCore.flash = 0.5;
           const bonus = th.points * combo;
           score += bonus;
