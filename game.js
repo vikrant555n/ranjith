@@ -18,10 +18,16 @@
 
   const overlayStart = document.getElementById("overlay-start");
   const overlayLevelComplete = document.getElementById("overlay-level-complete");
+  const overlayVictory = document.getElementById("overlay-victory");
   const overlayGameOver = document.getElementById("overlay-gameover");
   const btnStart = document.getElementById("btn-start");
   const btnContinue = document.getElementById("btn-continue");
+  const btnVictoryRestart = document.getElementById("btn-victory-restart");
   const btnRestart = document.getElementById("btn-restart");
+  const vicScore = document.getElementById("vic-score");
+  const vicBest = document.getElementById("vic-best");
+  const vicPhases = document.getElementById("vic-phases");
+  const vicSeams = document.getElementById("vic-seams");
   const lcScore = document.getElementById("lc-score");
   const lcBest = document.getElementById("lc-best");
   const lcSeams = document.getElementById("lc-seams");
@@ -332,25 +338,19 @@
     const st = getFinalChallengeStatus();
     if (st.bobbinsDone && st.mirrorsDone && st.seamDone) {
       finalChallengeDone = true;
-      mode = "levelcomplete";
+      mode = "victory";
       if (score > bestScore) {
         bestScore = score;
         localStorage.setItem(BEST_KEY, String(bestScore));
       }
-      const badge = overlayLevelComplete.querySelector(".badge");
-      const title = overlayLevelComplete.querySelector("h2");
-      const sub = overlayLevelComplete.querySelector(".subtitle");
-      if (badge) badge.textContent = "FINAL CHALLENGE COMPLETE";
-      if (title) title.textContent = "CRUCIBLE MASTER";
-      if (sub) sub.textContent = "You linked both bobbins, aligned all 4 rotating mirrors, sealed the seam under limited spool, and survived the slag!";
-      lcScore.textContent = score.toLocaleString();
-      lcBest.textContent = bestScore.toLocaleString();
-      lcSeams.textContent = seamsCompleted;
-      lcCores.textContent = coresDelivered;
+      if (vicScore) vicScore.textContent = score.toLocaleString();
+      if (vicBest) vicBest.textContent = bestScore.toLocaleString();
+      if (vicPhases) vicPhases.textContent = "2 / 2";
+      if (vicSeams) vicSeams.textContent = seamsCompleted;
       startBest.textContent = bestScore.toLocaleString();
-      if (btnContinue) btnContinue.textContent = "PLAY AGAIN";
       hud.classList.add("hidden");
-      overlayLevelComplete.classList.remove("hidden");
+      overlayLevelComplete.classList.add("hidden");
+      if (overlayVictory) overlayVictory.classList.remove("hidden");
       playShiftUp();
     }
   }
@@ -637,9 +637,14 @@
 
     overlayStart.classList.add("hidden");
     overlayLevelComplete.classList.add("hidden");
+    if (overlayVictory) overlayVictory.classList.add("hidden");
     overlayGameOver.classList.add("hidden");
     hud.classList.remove("hidden");
     updateHUD();
+  }
+
+  if (btnVictoryRestart) {
+    btnVictoryRestart.addEventListener("click", startGame);
   }
 
   if (btnContinue) {
@@ -698,7 +703,7 @@
       if (mode === "playing") e.preventDefault();
       keys.drop = true;
     }
-    if (mode === "gameover" && (e.code === "KeyR" || e.code === "Space")) {
+    if ((mode === "gameover" || mode === "victory") && (e.code === "KeyR" || e.code === "Space")) {
       e.preventDefault();
       startGame();
     }
