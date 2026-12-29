@@ -166,6 +166,19 @@
   let embers = [];
   let popups = [];
 
+  // Central Molten-Slag Bobbin Mechanism
+  const slagCore = {
+    gearAngle: 0,
+    coilPhase: 0,
+    dripTimer: 0.8,
+    hitCooldown: 0,
+    flash: 0,
+  };
+
+  function slagCorePos() {
+    return { x: W * 0.5, y: H * 0.42, r: 44 };
+  }
+
   // Foundry layout helpers
   function railY() { return Math.max(88, H * 0.14); }
   function pitTopY() { return H * 0.56; }
@@ -426,6 +439,27 @@
       if (em.x > W + 10) em.x = -10;
     }
 
+    // Central molten-slag bobbin mechanism animation
+    slagCore.gearAngle += dt * 0.7;
+    slagCore.coilPhase += dt * 3.4;
+    if (slagCore.hitCooldown > 0) slagCore.hitCooldown = Math.max(0, slagCore.hitCooldown - dt);
+    if (slagCore.flash > 0) slagCore.flash = Math.max(0, slagCore.flash - dt);
+    slagCore.dripTimer -= dt;
+    if (slagCore.dripTimer <= 0) {
+      slagCore.dripTimer = 0.55 + Math.random() * 0.7;
+      const sc = slagCorePos();
+      particles.push({
+        x: sc.x + (Math.random() - 0.5) * 34,
+        y: sc.y + sc.r * 0.65,
+        vx: (Math.random() - 0.5) * 18,
+        vy: 30 + Math.random() * 40,
+        r: 2.5 + Math.random() * 2.5,
+        color: Math.random() < 0.5 ? "#ff9c2a" : "#ffe066",
+        life: 0.7,
+        maxLife: 0.7,
+      });
+    }
+
     if (hitStop > 0) {
       hitStop -= dt;
       return;
@@ -541,6 +575,22 @@
     if (trolley.flash > 0) trolley.flash = Math.max(0, trolley.flash - dt);
 
     const bob = getBobbinPos();
+
+    // Superheat bonus when the crane bobbin passes through the central molten-slag bobbin
+    if (slagCore.hitCooldown <= 0 && trolley.cableLen > trolley.minLen + 14) {
+      const sc = slagCorePos();
+      const sdx = bob.x - sc.x;
+      const sdy = bob.y - sc.y;
+      if (sdx * sdx + sdy * sdy <= (sc.r + trolley.bobbinRadius) * (sc.r + trolley.bobbinRadius)) {
+        slagCore.hitCooldown = 1.6;
+        slagCore.flash = 0.4;
+        const bonus = 50 * combo;
+        score += bonus;
+        addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
+        addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
+        playTone(220, 480, 0.16, "sawtooth", 0.06);
+      }
+    }
 
     // Deliver carried ore when reeled back up to the crucible
     if (trolley.carried && trolley.cableLen <= trolley.minLen + 6) {
@@ -775,6 +825,22 @@
     const rY = railY();
     const bob = getBobbinPos();
 
+    // Superheat bonus when the crane bobbin passes through the central molten-slag bobbin
+    if (slagCore.hitCooldown <= 0 && trolley.cableLen > trolley.minLen + 14) {
+      const sc = slagCorePos();
+      const sdx = bob.x - sc.x;
+      const sdy = bob.y - sc.y;
+      if (sdx * sdx + sdy * sdy <= (sc.r + trolley.bobbinRadius) * (sc.r + trolley.bobbinRadius)) {
+        slagCore.hitCooldown = 1.6;
+        slagCore.flash = 0.4;
+        const bonus = 50 * combo;
+        score += bonus;
+        addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
+        addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
+        playTone(220, 480, 0.16, "sawtooth", 0.06);
+      }
+    }
+
     // Overhead crucible hopper mounted on the trolley
     ctx.save();
     ctx.translate(trolley.x, rY);
@@ -851,6 +917,98 @@
       ctx.fill();
       ctx.shadowBlur = 0;
     }
+
+    ctx.restore();
+  }
+
+  function drawSlagBobbinMechanism() {
+    const sc = slagCorePos();
+    const pulse = 0.78 + 0.22 * Math.sin(slagCore.coilPhase);
+
+    ctx.save();
+    ctx.translate(sc.x, sc.y);
+
+    // Ambient molten halo
+    const halo = ctx.createRadialGradient(0, 0, 12, 0, 0, 110 + slagCore.flash * 60);
+    halo.addColorStop(0, `rgba(255, 130, 30, ${0.42 * pulse + slagCore.flash * 0.4})`);
+    halo.addColorStop(0.55, `rgba(255, 70, 15, ${0.14 * pulse})`);
+    halo.addColorStop(1, "rgba(255, 50, 0, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 110 + slagCore.flash * 60, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical support chains connecting to the overhead rail
+    ctx.strokeStyle = "#3a281f";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-48, -(sc.y - railY()));
+    ctx.lineTo(-48, -28);
+    ctx.moveTo(48, -(sc.y - railY()));
+    ctx.lineTo(48, -28);
+    ctx.stroke();
+
+    // Rotating cast-iron outer gear ring
+    ctx.save();
+    ctx.rotate(slagCore.gearAngle);
+    ctx.fillStyle = "#2b1d17";
+    ctx.strokeStyle = "#6e4c36";
+    ctx.lineWidth = 3;
+    const teeth = 12;
+    const outerR = sc.r + 12;
+    const innerR = sc.r + 2;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const a = (i / (teeth * 2)) * Math.PI * 2;
+      const r = i % 2 === 0 ? outerR : innerR;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner glowing molten-slag bobbin spool
+    ctx.fillStyle = "#1e130e";
+    ctx.beginPath();
+    ctx.arc(0, 0, sc.r - 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing slag coil bands
+    ctx.lineCap = "round";
+    for (let i = -3; i <= 3; i++) {
+      const cy = i * 8;
+      const halfW = Math.sqrt(Math.max(0, (sc.r - 10) * (sc.r - 10) - cy * cy));
+      ctx.strokeStyle = i % 2 === 0
+        ? `rgba(255, 210, 90, ${0.75 + 0.25 * pulse})`
+        : `rgba(255, 95, 25, ${0.85})`;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(-halfW, cy);
+      ctx.lineTo(halfW, cy);
+      ctx.stroke();
+    }
+
+    // Left & right steel bobbin flanges
+    ctx.fillStyle = "#4d3528";
+    ctx.strokeStyle = "#9e704c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-sc.r - 8, -28, 12, 56, 4);
+    ctx.roundRect(sc.r - 4, -28, 12, 56, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Center axle bolt
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2b1d17";
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -964,6 +1122,7 @@
     }
 
     drawFoundryBackground();
+    drawSlagBobbinMechanism();
     drawItems();
     drawTrolleyAndBobbin();
     drawPlayer();
