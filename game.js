@@ -918,6 +918,8 @@
         h: 22 + Math.random() * 8,
         vx: fromLeft ? spd : -spd,
         cool: 0, // 0 = hot, 1 = cooled dark crust
+        bouncer: Math.random() < (currentLevel >= 2 ? 0.55 : 0.35),
+        phase: Math.random() * Math.PI * 2,
       });
       const baseCrust = currentLevel >= 2 ? 1.35 : 1.8;
       crustTimer = Math.max(baseCrust, 3.6 - shift * 0.25) + Math.random() * 1.0;
@@ -927,7 +929,12 @@
       const sc = slagCrusts[i];
       sc.x += sc.vx * dt;
       sc.cool = Math.min(1, sc.cool + dt * 0.12);
-      sc.y = floorY;
+      if (sc.bouncer) {
+        sc.phase += dt * 4.2;
+        sc.y = floorY - Math.abs(Math.sin(sc.phase)) * 46;
+      } else {
+        sc.y = floorY;
+      }
       if (sc.x < -90 || sc.x > W + 90) {
         slagCrusts.splice(i, 1);
         continue;
