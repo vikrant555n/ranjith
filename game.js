@@ -182,6 +182,57 @@
   let selectedPoint = null;
   let pointerY = H * 0.5;
 
+  // Target Seam Patterns (pairs of thread point IDs to connect)
+  const SEAM_PATTERNS = [
+    { name: "CROSS",     edges: [[0, 3], [1, 4], [2, 5]] },
+    { name: "TRIANGLE",  edges: [[0, 2], [2, 4], [4, 0]] },
+    { name: "HOURGLASS", edges: [[0, 3], [1, 2], [4, 5]] },
+    { name: "HEX LOCK",  edges: [[0, 1], [2, 3], [4, 5]] },
+  ];
+  let patternIndex = 0;
+
+  function currentPattern() {
+    return SEAM_PATTERNS[patternIndex % SEAM_PATTERNS.length];
+  }
+
+  function hasLink(a, b) {
+    return threadLinks.some(
+      (l) => (l.a === a && l.b === b) || (l.a === b && l.b === a)
+    );
+  }
+
+  function getPatternProgress() {
+    const pat = currentPattern();
+    let done = 0;
+    for (const [a, b] of pat.edges) {
+      if (hasLink(a, b)) done += 1;
+    }
+    return { done, total: pat.edges.length, name: pat.name };
+  }
+
+  function checkPatternComplete() {
+    const prog = getPatternProgress();
+    if (prog.done < prog.total) return;
+
+    const sc = slagCorePos();
+    const bonus = 500 * combo;
+    score += bonus;
+    charge += 35;
+    coresDelivered += 1;
+    combo = Math.min(8, combo + 1);
+    slagCore.flash = 0.7;
+    triggerShake(7, 0.28);
+    playShiftUp();
+    addParticles(sc.x, sc.y, "#ffd166", 32, 260, 0.7);
+    addPopup(sc.x, sc.y - sc.r - 22, `SEAM COMPLETE! +${bonus}`, "#ffd166");
+
+    // Advance to next seam pattern
+    patternIndex = (patternIndex + 1) % SEAM_PATTERNS.length;
+    threadLinks = [];
+    selectedPoint = null;
+    updateHUD();
+  }
+
   function initThreadPoints() {
     threadPoints = [];
     threadLinks = [];
@@ -408,6 +459,7 @@
     trolley.carried = null;
     trolley.flash = 0;
     slagCore.woundThreads = [];
+    patternIndex = 0;
     initThreadPoints();
 
     player.x = W * 0.5;
@@ -516,6 +568,7 @@
             addPopup(pA.x, pA.y - 16, matched ? `THREAD MATCH +${bonus}` : `LINKED +${bonus}`, selectedPoint.color);
             playPour(matched ? combo : 1);
             updateHUD();
+            checkPatternComplete();
           }
           selectedPoint = null;
         } else {
@@ -1201,9 +1254,40 @@
   function drawThreadPointsAndLinks() {
     if (mode !== "playing" && mode !== "title") return;
 
-    // Connected thread lines
+    // Target seam pattern guide lines (dashed)
+    const pat = currentPattern();
     ctx.save();
     ctx.lineCap = "round";
+    ctx.setLineDash([7, 7]);
+    for (const [a, b] of pat.edges) {
+      if (hasLink(a, b)) continue;
+      const pA = getThreadPointPos(threadPoints[a]);
+      const pB = getThreadPointPos(threadPoints[b]);
+      ctx.strokeStyle = "rgba(255, 224, 102, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Seam pattern label badge above the bobbin ring
+    const sc = slagCorePos();
+    const prog = getPatternProgress();
+    ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(20, 12, 8, 0.8)";
+    ctx.beginPath();
+    ctx.roundRect(sc.x - 92, sc.y - 150, 184, 24, 12);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 209, 102, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#ffe066";
+    ctx.fillText(`SEAM: ${prog.name} (${prog.done}/${prog.total})`, sc.x, sc.y - 134);
+
+    // Connected thread lines
     for (const l of threadLinks) {
       const pA = getThreadPointPos(threadPoints[l.a]);
       const pB = getThreadPointPos(threadPoints[l.b]);
