@@ -128,7 +128,7 @@
   let seamsCompleted = 0;
   let level1Done = false;
   let currentLevel = 1;
-  const spoolMax = 12;
+  const spoolMax = 6;
   let spoolThread = spoolMax;
   let shakeTime = 0;
   let shakeMag = 0;
