@@ -17,9 +17,15 @@
   const btnMute = document.getElementById("btn-mute");
 
   const overlayStart = document.getElementById("overlay-start");
+  const overlayLevelComplete = document.getElementById("overlay-level-complete");
   const overlayGameOver = document.getElementById("overlay-gameover");
   const btnStart = document.getElementById("btn-start");
+  const btnContinue = document.getElementById("btn-continue");
   const btnRestart = document.getElementById("btn-restart");
+  const lcScore = document.getElementById("lc-score");
+  const lcBest = document.getElementById("lc-best");
+  const lcSeams = document.getElementById("lc-seams");
+  const lcCores = document.getElementById("lc-cores");
   const startBest = document.getElementById("start-best");
   const goScore = document.getElementById("go-score");
   const goBest = document.getElementById("go-best");
@@ -119,6 +125,8 @@
   let timeLeft = 60;
   let lives = 3;
   let coresDelivered = 0;
+  let seamsCompleted = 0;
+  let level1Done = false;
   const spoolMax = 8;
   let spoolThread = spoolMax;
   let shakeTime = 0;
@@ -243,6 +251,7 @@
     score += bonus;
     charge += 35;
     coresDelivered += 1;
+    seamsCompleted += 1;
     combo = Math.min(8, combo + 1);
     slagCore.flash = 0.7;
     triggerShake(7, 0.28);
@@ -256,6 +265,27 @@
     threadLinks = [];
     selectedPoint = null;
     updateHUD();
+    checkLevel1Complete();
+  }
+
+  function checkLevel1Complete() {
+    if (level1Done || mode !== "playing") return;
+    if (seamsCompleted >= 1 && coresDelivered >= 3) {
+      level1Done = true;
+      mode = "levelcomplete";
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+      }
+      lcScore.textContent = score.toLocaleString();
+      lcBest.textContent = bestScore.toLocaleString();
+      lcSeams.textContent = seamsCompleted;
+      lcCores.textContent = coresDelivered;
+      startBest.textContent = bestScore.toLocaleString();
+      hud.classList.add("hidden");
+      overlayLevelComplete.classList.remove("hidden");
+      playShiftUp();
+    }
   }
 
   function initThreadPoints() {
@@ -476,6 +506,8 @@
     timeLeft = 60;
     lives = 3;
     coresDelivered = 0;
+    seamsCompleted = 0;
+    level1Done = false;
     spoolThread = spoolMax;
     spawnTimer = 0.3;
     items = [];
@@ -511,9 +543,20 @@
     }
 
     overlayStart.classList.add("hidden");
+    overlayLevelComplete.classList.add("hidden");
     overlayGameOver.classList.add("hidden");
     hud.classList.remove("hidden");
     updateHUD();
+  }
+
+  if (btnContinue) {
+    btnContinue.addEventListener("click", () => {
+      mode = "playing";
+      timeLeft += 20;
+      overlayLevelComplete.classList.add("hidden");
+      hud.classList.remove("hidden");
+      updateHUD();
+    });
   }
 
   function endGame(reason) {
@@ -915,6 +958,7 @@
         addParticles(trolley.x, railY() + 14, "#ffd166", 34, 290, 0.75);
       }
       updateHUD();
+      checkLevel1Complete();
     }
 
     // Spawn items
