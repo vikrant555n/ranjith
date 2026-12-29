@@ -181,6 +181,25 @@
     woundThreads: [], // colours wound around the central bobbin
   };
 
+  // Mirror panels & 45-degree rotary switch
+  let mirrorAngleDeg = 0; // target angle in degrees (multiples of 45)
+  let mirrorDisplayAngle = 0; // smoothed angle in radians
+  let switchFlash = 0;
+
+  function mirrorSwitchPos() {
+    const sc = slagCorePos();
+    return { x: sc.x + 215, y: sc.y + 76, r: 22 };
+  }
+
+  function rotateMirrors45() {
+    mirrorAngleDeg = (mirrorAngleDeg + 45) % 360;
+    switchFlash = 0.35;
+    const sw = mirrorSwitchPos();
+    addParticles(sw.x, sw.y, "#7fe9ff", 14, 160, 0.4);
+    addPopup(sw.x, sw.y - 28, `MIRRORS ${mirrorAngleDeg}°`, "#7fe9ff");
+    playTone(380, 520, 0.09, "square", 0.06);
+  }
+
   // Interactive Thread Anchor Points around the central bobbin (mouse connect)
   let threadPoints = [];
   let threadLinks = []; // { a, b, color }
@@ -532,6 +551,9 @@
       e.preventDefault();
       startGame();
     }
+    if (mode === "playing" && e.code === "KeyE") {
+      rotateMirrors45();
+    }
     if (mode === "title" && (e.code === "Space" || e.code === "Enter")) {
       e.preventDefault();
       startGame();
@@ -557,6 +579,14 @@
     pointerY = e.clientY;
 
     if (mode === "playing") {
+      const sw = mirrorSwitchPos();
+      const swDx = e.clientX - sw.x;
+      const swDy = e.clientY - sw.y;
+      if (swDx * swDx + swDy * swDy <= (sw.r + 8) * (sw.r + 8)) {
+        rotateMirrors45();
+        return;
+      }
+
       const hitPt = findThreadPointAt(e.clientX, e.clientY);
       if (hitPt) {
         if (!selectedPoint) {
@@ -634,6 +664,13 @@
     // Central molten-slag bobbin mechanism animation
     slagCore.gearAngle += dt * 0.7;
     slagCore.coilPhase += dt * 3.4;
+    // Smooth mirror panel rotation toward target 45-degree step
+    const targetRad = (mirrorAngleDeg * Math.PI) / 180;
+    let diff = targetRad - mirrorDisplayAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    mirrorDisplayAngle += diff * Math.min(1, dt * 12);
+    if (switchFlash > 0) switchFlash = Math.max(0, switchFlash - dt);
     if (slagCore.hitCooldown > 0) slagCore.hitCooldown = Math.max(0, slagCore.hitCooldown - dt);
     if (slagCore.flash > 0) slagCore.flash = Math.max(0, slagCore.flash - dt);
     slagCore.dripTimer -= dt;
@@ -1326,6 +1363,80 @@
     ctx.restore();
   }
 
+  function drawMirrorsAndSwitch() {
+    const sc = slagCorePos();
+    const positions = [
+      { x: sc.x - 215, y: sc.y },
+      { x: sc.x + 215, y: sc.y },
+    ];
+
+    for (const p of positions) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(mirrorDisplayAngle);
+
+      // Subtle reflective beam flare
+      const beam = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
+      beam.addColorStop(0, "rgba(127, 233, 255, 0.35)");
+      beam.addColorStop(1, "rgba(127, 233, 255, 0)");
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Steel mirror housing
+      ctx.fillStyle = "#2d211b";
+      ctx.strokeStyle = "#8a6850";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-8, -36, 16, 72, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Polished reflective mirror surface
+      ctx.fillStyle = "#9beeff";
+      ctx.shadowColor = "#38cfff";
+      ctx.shadowBlur = 10;
+      ctx.fillRect(-3, -30, 6, 60);
+      ctx.shadowBlur = 0;
+
+      ctx.restore();
+    }
+
+    // Clickable rotary switch button
+    const sw = mirrorSwitchPos();
+    ctx.save();
+    ctx.translate(sw.x, sw.y);
+
+    if (switchFlash > 0) {
+      ctx.fillStyle = `rgba(127, 233, 255, ${switchFlash * 1.4})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, sw.r + 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "#231914";
+    ctx.strokeStyle = "#68d8ff";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, sw.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotate arrow glyph
+    ctx.strokeStyle = "#e3faff";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, -Math.PI * 0.7, Math.PI * 0.8);
+    ctx.stroke();
+
+    ctx.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7fe9ff";
+    ctx.fillText(`45° (${mirrorAngleDeg}°)`, 0, sw.r + 14);
+    ctx.restore();
+  }
+
   function drawThreadPointsAndLinks() {
     if (mode !== "playing" && mode !== "title") return;
 
@@ -1572,6 +1683,7 @@
 
     drawFoundryBackground();
     drawSlagBobbinMechanism();
+    drawMirrorsAndSwitch();
     drawThreadPointsAndLinks();
     drawItems();
     drawTrolleyAndBobbin();
