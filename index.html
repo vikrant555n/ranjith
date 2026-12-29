@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Crucible Bobbin — Foundry Game</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="gameCanvas" aria-label="Crucible Bobbin Foundry Game"></canvas>
+
+    <!-- HUD -->
+    <header id="hud" class="hidden">
+      <div class="hud-group">
+        <div class="hud-card">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">COMBO</span>
+          <span id="hud-combo" class="hud-value accent">x1</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">SHIFT</span>
+          <span id="hud-shift" class="hud-value">1</span>
+        </div>
+      </div>
+
+      <div class="hud-group center">
+        <div class="crucible-meter">
+          <div class="meter-header">
+            <span>CRUCIBLE CHARGE</span>
+            <span id="hud-charge-text">0%</span>
+          </div>
+          <div class="meter-track">
+            <div id="hud-charge-fill" class="meter-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group right">
+        <div class="hud-card">
+          <span class="hud-label">TIME</span>
+          <span id="hud-time" class="hud-value">60</span>
+        </div>
+        <div class="hud-card lives-card">
+          <span class="hud-label">HULL</span>
+          <span id="hud-lives" class="hud-lives" aria-label="Integrity"></span>
+        </div>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Title Overlay -->
+    <section id="overlay-start" class="overlay">
+      <div class="panel">
+        <div class="badge">FOUNDRY SECTOR 07</div>
+        <h1>CRUCIBLE<br /><span>BOBBIN</span></h1>
+        <p class="subtitle">
+          Guide the overhead trolley, drop the magnetic bobbin into the molten pit, and reel glowing ore cores into the crucible before time runs out.
+        </p>
+
+        <div class="controls-grid">
+          <div class="ctrl"><kbd>A / D</kbd> or <kbd>← / →</kbd><span>Move Trolley</span></div>
+          <div class="ctrl"><kbd>SPACE</kbd> or <kbd>HOLD CLICK</kbd><span>Drop Bobbin</span></div>
+          <div class="ctrl"><kbd>RELEASE</kbd><span>Reel to Crucible</span></div>
+        </div>
+
+        <div class="legend">
+          <span class="leg-item"><i class="dot iron"></i>Iron +100</span>
+          <span class="leg-item"><i class="dot copper"></i>Copper +200</span>
+          <span class="leg-item"><i class="dot gold"></i>Gold +350</span>
+          <span class="leg-item"><i class="dot slag"></i>Slag Hazard</span>
+        </div>
+
+        <button id="btn-start" class="primary-btn">FIRE UP THE FURNACE</button>
+        <div class="best-line">BEST SCORE: <strong id="start-best">0</strong></div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="overlay-gameover" class="overlay hidden">
+      <div class="panel">
+        <div class="badge danger">SHIFT ENDED</div>
+        <h2 id="go-title">CRUCIBLE COOLED</h2>
+        <div class="stats-grid">
+          <div class="stat">
+            <span>SCORE</span>
+            <strong id="go-score">0</strong>
+          </div>
+          <div class="stat">
+            <span>BEST</span>
+            <strong id="go-best">0</strong>
+          </div>
+          <div class="stat">
+            <span>SHIFT</span>
+            <strong id="go-shift">1</strong>
+          </div>
+          <div class="stat">
+            <span>CORES</span>
+            <strong id="go-cores">0</strong>
+          </div>
+        </div>
+        <button id="btn-restart" class="primary-btn">NEW SHIFT</button>
+        <p class="hint">Press <kbd>R</kbd> or <kbd>SPACE</kbd> to restart</p>
+      </div>
+    </section>
+
+    <!-- Shift Banner -->
+    <div id="shift-banner" class="shift-banner hidden">SHIFT 2 — +20s</div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

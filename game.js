@@ -1,0 +1,833 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // UI elements
+  const hud = document.getElementById("hud");
+  const hudScore = document.getElementById("hud-score");
+  const hudCombo = document.getElementById("hud-combo");
+  const hudShift = document.getElementById("hud-shift");
+  const hudChargeText = document.getElementById("hud-charge-text");
+  const hudChargeFill = document.getElementById("hud-charge-fill");
+  const hudTime = document.getElementById("hud-time");
+  const hudLives = document.getElementById("hud-lives");
+  const btnMute = document.getElementById("btn-mute");
+
+  const overlayStart = document.getElementById("overlay-start");
+  const overlayGameOver = document.getElementById("overlay-gameover");
+  const btnStart = document.getElementById("btn-start");
+  const btnRestart = document.getElementById("btn-restart");
+  const startBest = document.getElementById("start-best");
+  const goScore = document.getElementById("go-score");
+  const goBest = document.getElementById("go-best");
+  const goShift = document.getElementById("go-shift");
+  const goCores = document.getElementById("go-cores");
+  const goTitle = document.getElementById("go-title");
+  const shiftBanner = document.getElementById("shift-banner");
+
+  // Persistent best score
+  const BEST_KEY = "crucible_bobbin_best_v1";
+  let bestScore = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0;
+  startBest.textContent = bestScore;
+
+  // Audio synthesizer (Web Audio API)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (muted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, endFreq, duration, type = "sine", vol = 0.08) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playLatch() {
+    playTone(320, 680, 0.11, "triangle", 0.11);
+    playTone(180, 120, 0.08, "square", 0.04);
+  }
+
+  function playPour(combo) {
+    const boost = Math.min(combo, 6) * 45;
+    playTone(260 + boost, 520 + boost, 0.18, "sawtooth", 0.07);
+    playTone(520 + boost, 780 + boost, 0.22, "triangle", 0.08);
+  }
+
+  function playExplosion() {
+    playTone(140, 36, 0.35, "sawtooth", 0.16);
+    playTone(95, 28, 0.42, "square", 0.1);
+  }
+
+  function playShiftUp() {
+    playTone(330, 330, 0.12, "triangle", 0.1);
+    setTimeout(() => playTone(440, 440, 0.12, "triangle", 0.1), 90);
+    setTimeout(() => playTone(660, 660, 0.28, "triangle", 0.12), 180);
+  }
+
+  btnMute.addEventListener("click", () => {
+    muted = !muted;
+    btnMute.textContent = muted ? "🔇" : "🔊";
+  });
+
+  // Viewport sizing
+  let W = 1280;
+  let H = 720;
+  let dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Game state
+  let mode = "title"; // "title" | "playing" | "gameover"
+  let score = 0;
+  let combo = 1;
+  let shift = 1;
+  let charge = 0;
+  let chargeGoal = 100;
+  let timeLeft = 60;
+  let lives = 3;
+  let coresDelivered = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let hitStop = 0;
+  let worldTime = 0;
+  let spawnTimer = 0;
+
+  // Input state
+  const keys = { left: false, right: false, drop: false };
+  let pointerActive = false;
+  let pointerX = W * 0.5;
+  let pointerDown = false;
+
+  // Trolley & Bobbin
+  const trolley = {
+    x: W * 0.5,
+    vx: 0,
+    cableLen: 48,
+    minLen: 48,
+    bobbinRadius: 20,
+    angle: 0,
+    angVel: 0,
+    carried: null,
+    flash: 0,
+  };
+
+  // Entities
+  let items = [];
+  let particles = [];
+  let embers = [];
+  let popups = [];
+
+  // Foundry layout helpers
+  function railY() { return Math.max(88, H * 0.14); }
+  function pitTopY() { return H * 0.56; }
+  function lavaY() { return H - Math.max(54, H * 0.085); }
+
+  // Item types
+  const ORE_TYPES = [
+    { kind: "iron",   color: "#d4dde6", glow: "#9fb1c4", points: 100, charge: 16, radius: 20, weight: 0.45 },
+    { kind: "copper", color: "#ff9b42", glow: "#ff6b1a", points: 200, charge: 24, radius: 19, weight: 0.30 },
+    { kind: "gold",   color: "#ffe073", glow: "#ffae00", points: 350, charge: 34, radius: 17, weight: 0.16 },
+    { kind: "cobalt", color: "#68d8ff", glow: "#0099ff", points: 500, charge: 42, radius: 16, weight: 0.09 },
+  ];
+
+  function pickOreType() {
+    let r = Math.random();
+    let acc = 0;
+    for (const t of ORE_TYPES) {
+      acc += t.weight;
+      if (r <= acc) return t;
+    }
+    return ORE_TYPES[0];
+  }
+
+  function initEmbers() {
+    embers = [];
+    for (let i = 0; i < 55; i++) {
+      embers.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1 + Math.random() * 2.4,
+        vy: 18 + Math.random() * 44,
+        vx: (Math.random() - 0.5) * 18,
+        alpha: 0.25 + Math.random() * 0.65,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+  initEmbers();
+
+  function spawnItem() {
+    const laneCount = 3;
+    const lane = Math.floor(Math.random() * laneCount);
+    const laneSpacing = Math.max(58, (lavaY() - pitTopY() - 56) / laneCount);
+    const y = pitTopY() + 26 + lane * laneSpacing;
+    const fromLeft = Math.random() < 0.5;
+    const speedBase = 85 + shift * 22 + Math.random() * 65;
+    const vx = fromLeft ? speedBase : -speedBase;
+    const x = fromLeft ? -40 : W + 40;
+
+    const slagChance = Math.min(0.36, 0.18 + shift * 0.03);
+    if (Math.random() < slagChance) {
+      items.push({
+        kind: "slag",
+        color: "#2b1c1a",
+        glow: "#ff3b30",
+        points: 0,
+        charge: 0,
+        radius: 21,
+        x,
+        y,
+        vx,
+        lane,
+        wobble: Math.random() * Math.PI * 2,
+      });
+    } else {
+      const ore = pickOreType();
+      items.push({
+        kind: ore.kind,
+        color: ore.color,
+        glow: ore.glow,
+        points: ore.points,
+        charge: ore.charge,
+        radius: ore.radius,
+        x,
+        y,
+        vx,
+        lane,
+        wobble: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function addParticles(x, y, color, count, speed = 180, life = 0.55) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.3 + Math.random() * 0.9) * speed;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        r: 2 + Math.random() * 3.5,
+        color,
+        life,
+        maxLife: life,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color = "#ffd166") {
+    popups.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+  }
+
+  function triggerShake(mag, dur = 0.22) {
+    shakeMag = Math.max(shakeMag, mag);
+    shakeTime = Math.max(shakeTime, dur);
+  }
+
+  function showShiftBanner(text) {
+    shiftBanner.textContent = text;
+    shiftBanner.classList.remove("hidden");
+    // Restart animation
+    shiftBanner.style.animation = "none";
+    void shiftBanner.offsetWidth;
+    shiftBanner.style.animation = "";
+    setTimeout(() => {
+      shiftBanner.classList.add("hidden");
+    }, 1650);
+  }
+
+  function updateHUD() {
+    hudScore.textContent = score.toLocaleString();
+    hudCombo.textContent = `x${combo}`;
+    hudShift.textContent = shift;
+    const pct = Math.min(100, Math.round((charge / chargeGoal) * 100));
+    hudChargeText.textContent = `${pct}%`;
+    hudChargeFill.style.width = `${pct}%`;
+    hudTime.textContent = Math.max(0, Math.ceil(timeLeft));
+    hudLives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 3 - lives));
+  }
+
+  function startGame() {
+    ensureAudio();
+    mode = "playing";
+    score = 0;
+    combo = 1;
+    shift = 1;
+    charge = 0;
+    chargeGoal = 100;
+    timeLeft = 60;
+    lives = 3;
+    coresDelivered = 0;
+    spawnTimer = 0.3;
+    items = [];
+    particles = [];
+    popups = [];
+    trolley.x = W * 0.5;
+    trolley.vx = 0;
+    trolley.cableLen = trolley.minLen;
+    trolley.angle = 0;
+    trolley.angVel = 0;
+    trolley.carried = null;
+    trolley.flash = 0;
+
+    // Seed a couple of initial cores
+    for (let i = 0; i < 4; i++) {
+      spawnItem();
+      const it = items[items.length - 1];
+      it.x = W * (0.2 + Math.random() * 0.6);
+    }
+
+    overlayStart.classList.add("hidden");
+    overlayGameOver.classList.add("hidden");
+    hud.classList.remove("hidden");
+    updateHUD();
+  }
+
+  function endGame(reason) {
+    mode = "gameover";
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem(BEST_KEY, String(bestScore));
+    }
+    goTitle.textContent = reason === "hull" ? "BOBBIN SHATTERED" : "CRUCIBLE COOLED";
+    goScore.textContent = score.toLocaleString();
+    goBest.textContent = bestScore.toLocaleString();
+    goShift.textContent = shift;
+    goCores.textContent = coresDelivered;
+    startBest.textContent = bestScore.toLocaleString();
+    hud.classList.add("hidden");
+    overlayGameOver.classList.remove("hidden");
+  }
+
+  btnStart.addEventListener("click", startGame);
+  btnRestart.addEventListener("click", startGame);
+
+  // Keyboard listeners
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+    if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+    if (e.code === "Space" || e.code === "ArrowDown" || e.code === "KeyS") {
+      if (mode === "playing") e.preventDefault();
+      keys.drop = true;
+    }
+    if (mode === "gameover" && (e.code === "KeyR" || e.code === "Space")) {
+      e.preventDefault();
+      startGame();
+    }
+    if (mode === "title" && (e.code === "Space" || e.code === "Enter")) {
+      e.preventDefault();
+      startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+    if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+    if (e.code === "Space" || e.code === "ArrowDown" || e.code === "KeyS") keys.drop = false;
+  });
+
+  // Pointer / touch listeners
+  canvas.addEventListener("pointermove", (e) => {
+    pointerActive = true;
+    pointerX = e.clientX;
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    pointerActive = true;
+    pointerX = e.clientX;
+    pointerDown = true;
+  });
+  window.addEventListener("pointerup", () => { pointerDown = false; });
+  window.addEventListener("pointercancel", () => { pointerDown = false; });
+
+  // Bobbin world position
+  function getBobbinPos() {
+    const rY = railY() + 18;
+    const x = trolley.x + Math.sin(trolley.angle) * trolley.cableLen;
+    const y = rY + Math.cos(trolley.angle) * trolley.cableLen;
+    return { x, y };
+  }
+
+  // Update loop
+  function update(dt) {
+    worldTime += dt;
+
+    // Ambient embers always rise
+    for (const em of embers) {
+      em.y -= em.vy * dt;
+      em.x += (em.vx + Math.sin(worldTime * 1.4 + em.phase) * 14) * dt;
+      if (em.y < -10) {
+        em.y = lavaY() + Math.random() * 25;
+        em.x = Math.random() * W;
+      }
+      if (em.x < -10) em.x = W + 10;
+      if (em.x > W + 10) em.x = -10;
+    }
+
+    if (hitStop > 0) {
+      hitStop -= dt;
+      return;
+    }
+
+    if (shakeTime > 0) {
+      shakeTime = Math.max(0, shakeTime - dt);
+      if (shakeTime === 0) shakeMag = 0;
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.vy += 420 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    // Popups
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const p = popups[i];
+      p.life -= dt;
+      if (p.life <= 0) { popups.splice(i, 1); continue; }
+      p.y -= 55 * dt;
+    }
+
+    if (mode !== "playing") {
+      // Gentle idle sway on title screen
+      trolley.x = W * 0.5 + Math.sin(worldTime * 0.45) * (W * 0.18);
+      trolley.cableLen = 90 + Math.sin(worldTime * 0.8) * 32;
+      trolley.angle = Math.sin(worldTime * 1.1) * 0.08;
+      return;
+    }
+
+    // Timer
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      updateHUD();
+      endGame("time");
+      return;
+    }
+
+    // Trolley horizontal movement
+    const margin = 56;
+    const maxSpeed = 520;
+    let moveDir = 0;
+    if (keys.left) moveDir -= 1;
+    if (keys.right) moveDir += 1;
+
+    if (moveDir !== 0) {
+      pointerActive = false;
+      trolley.vx += moveDir * 2400 * dt;
+    } else if (pointerActive) {
+      const dx = pointerX - trolley.x;
+      trolley.vx += Math.max(-2400, Math.min(2400, dx * 12)) * dt;
+    }
+    trolley.vx *= Math.pow(0.0025, dt);
+    trolley.vx = Math.max(-maxSpeed, Math.min(maxSpeed, trolley.vx));
+    trolley.x += trolley.vx * dt;
+    if (trolley.x < margin) { trolley.x = margin; trolley.vx = 0; }
+    if (trolley.x > W - margin) { trolley.x = W - margin; trolley.vx = 0; }
+
+    // Pendulum physics
+    const accelInfluence = -trolley.vx * 0.00055;
+    trolley.angVel += (-9.5 * Math.sin(trolley.angle) + accelInfluence) * dt;
+    trolley.angVel *= Math.pow(0.18, dt);
+    trolley.angle += trolley.angVel * dt;
+    trolley.angle = Math.max(-0.55, Math.min(0.55, trolley.angle));
+
+    // Winch cable extend / retract
+    const dropping = (keys.drop || pointerDown) && !trolley.carried;
+    const maxLen = lavaY() - railY() - 32;
+    if (dropping) {
+      trolley.cableLen += 640 * dt;
+    } else {
+      const reelSpeed = trolley.carried ? 560 : 720;
+      trolley.cableLen -= reelSpeed * dt;
+    }
+    trolley.cableLen = Math.max(trolley.minLen, Math.min(maxLen, trolley.cableLen));
+
+    if (trolley.flash > 0) trolley.flash = Math.max(0, trolley.flash - dt);
+
+    const bob = getBobbinPos();
+
+    // Deliver carried ore when reeled back up to the crucible
+    if (trolley.carried && trolley.cableLen <= trolley.minLen + 6) {
+      const ore = trolley.carried;
+      trolley.carried = null;
+      const gained = ore.points * combo;
+      score += gained;
+      charge += ore.charge;
+      coresDelivered += 1;
+      trolley.flash = 0.25;
+      addParticles(bob.x, railY() + 18, ore.glow, 20, 220, 0.55);
+      addPopup(bob.x, railY() + 26, `+${gained}`, ore.color);
+      playPour(combo);
+      combo = Math.min(8, combo + 1);
+
+      if (charge >= chargeGoal) {
+        charge -= chargeGoal;
+        shift += 1;
+        chargeGoal = Math.round(chargeGoal * 1.18);
+        timeLeft += 20;
+        playShiftUp();
+        triggerShake(6, 0.3);
+        showShiftBanner(`SHIFT ${shift} — +20s`);
+        addParticles(trolley.x, railY() + 14, "#ffd166", 34, 290, 0.75);
+      }
+      updateHUD();
+    }
+
+    // Spawn items
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnItem();
+      const baseInterval = Math.max(0.58, 1.38 - shift * 0.11);
+      spawnTimer = baseInterval + Math.random() * 0.35;
+    }
+
+    // Move items & check collisions with bobbin
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      it.x += it.vx * dt;
+      it.wobble += dt * 3;
+      const iy = it.y + Math.sin(it.wobble) * 5;
+
+      if (it.x < -80 || it.x > W + 80) {
+        items.splice(i, 1);
+        continue;
+      }
+
+      if (!trolley.carried && trolley.cableLen > trolley.minLen + 14) {
+        const dx = bob.x - it.x;
+        const dy = bob.y - iy;
+        const hitDist = trolley.bobbinRadius + it.radius + 4;
+        if (dx * dx + dy * dy <= hitDist * hitDist) {
+          if (it.kind === "slag") {
+            // Hazard hit!
+            items.splice(i, 1);
+            lives -= 1;
+            combo = 1;
+            hitStop = 0.06;
+            triggerShake(12, 0.35);
+            playExplosion();
+            addParticles(bob.x, bob.y, "#ff5722", 28, 300, 0.65);
+            addParticles(bob.x, bob.y, "#ffd166", 12, 190, 0.45);
+            addPopup(bob.x, bob.y - 16, "SLAG HIT!", "#ff5e57");
+            trolley.cableLen = Math.max(trolley.minLen, trolley.cableLen - 90);
+            updateHUD();
+            if (lives <= 0) {
+              endGame("hull");
+              return;
+            }
+          } else {
+            // Latch onto ore core!
+            trolley.carried = it;
+            items.splice(i, 1);
+            hitStop = 0.03;
+            playLatch();
+            addParticles(bob.x, bob.y, it.glow, 12, 160, 0.4);
+          }
+        }
+      }
+    }
+
+    updateHUD();
+  }
+
+  // Rendering
+  function drawFoundryBackground() {
+    // Deep furnace wall gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, "#140b08");
+    bgGrad.addColorStop(0.45, "#26120a");
+    bgGrad.addColorStop(0.82, "#4a1b0c");
+    bgGrad.addColorStop(1, "#7d2608");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle brickwork arches
+    const archCount = Math.max(3, Math.floor(W / 240));
+    const archW = W / archCount;
+    for (let i = 0; i < archCount; i++) {
+      const cx = i * archW + archW * 0.5;
+      const pulse = 0.55 + 0.15 * Math.sin(worldTime * 1.3 + i * 1.7);
+      const glow = ctx.createRadialGradient(cx, H * 0.58, 10, cx, H * 0.58, archW * 0.6);
+      glow.addColorStop(0, `rgba(255, 110, 30, ${0.24 * pulse})`);
+      glow.addColorStop(1, "rgba(255, 70, 10, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(i * archW, H * 0.18, archW, H * 0.72);
+
+      // Steel pillar between arches
+      ctx.fillStyle = "#180f0b";
+      ctx.fillRect(i * archW - 14, 0, 28, H);
+      ctx.fillStyle = "#332119";
+      ctx.fillRect(i * archW - 4, 0, 8, H);
+    }
+
+    // Horizontal conveyor / forge rails
+    const laneSpacing = Math.max(58, (lavaY() - pitTopY() - 56) / 3);
+    for (let l = 0; l < 3; l++) {
+      const ry = pitTopY() + 26 + l * laneSpacing + 22;
+      ctx.fillStyle = "rgba(18, 11, 8, 0.72)";
+      ctx.fillRect(0, ry, W, 6);
+      ctx.fillStyle = "rgba(255, 145, 60, 0.18)";
+      ctx.fillRect(0, ry, W, 1.5);
+    }
+
+    // Overhead steel I-beam rail for trolley
+    const rY = railY();
+    ctx.fillStyle = "#1f1612";
+    ctx.fillRect(0, rY - 12, W, 24);
+    ctx.fillStyle = "#523a2c";
+    ctx.fillRect(0, rY - 12, W, 4);
+    ctx.fillStyle = "#3d2b21";
+    ctx.fillRect(0, rY + 8, W, 4);
+
+    // Molten lava river at bottom
+    const lY = lavaY();
+    const lavaGrad = ctx.createLinearGradient(0, lY - 10, 0, H);
+    lavaGrad.addColorStop(0, "#ffe066");
+    lavaGrad.addColorStop(0.28, "#ff6d1f");
+    lavaGrad.addColorStop(1, "#a11d08");
+    ctx.fillStyle = lavaGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 28) {
+      const wave = Math.sin(x * 0.018 + worldTime * 2.2) * 5 + Math.cos(x * 0.031 - worldTime * 1.6) * 3;
+      ctx.lineTo(x, lY + wave);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Embers
+    for (const em of embers) {
+      ctx.globalAlpha = em.alpha;
+      ctx.fillStyle = em.r > 2.4 ? "#ffe073" : "#ff8c2a";
+      ctx.beginPath();
+      ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawItems() {
+    for (const it of items) {
+      const iy = it.y + Math.sin(it.wobble) * 5;
+      ctx.save();
+      ctx.translate(it.x, iy);
+
+      if (it.kind === "slag") {
+        // Volatile slag barrel
+        const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, it.radius + 14);
+        glow.addColorStop(0, "rgba(255, 59, 48, 0.55)");
+        glow.addColorStop(1, "rgba(255, 59, 48, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius + 14, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#291b1a";
+        ctx.strokeStyle = "#ff453a";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Hazard X mark
+        ctx.strokeStyle = "#ff6b60";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-7, -7); ctx.lineTo(7, 7);
+        ctx.moveTo(7, -7); ctx.lineTo(-7, 7);
+        ctx.stroke();
+      } else {
+        // Glowing ore core
+        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, it.radius + 18);
+        glow.addColorStop(0, it.glow);
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius + 18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Specular highlight
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        ctx.beginPath();
+        ctx.arc(-it.radius * 0.28, -it.radius * 0.3, it.radius * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function drawTrolleyAndBobbin() {
+    const rY = railY();
+    const bob = getBobbinPos();
+
+    // Overhead crucible hopper mounted on the trolley
+    ctx.save();
+    ctx.translate(trolley.x, rY);
+
+    // Hopper glow on delivery
+    if (trolley.flash > 0) {
+      ctx.fillStyle = `rgba(255, 200, 90, ${trolley.flash * 2.2})`;
+      ctx.beginPath();
+      ctx.arc(0, 12, 46, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Trolley chassis
+    ctx.fillStyle = "#3c2a21";
+    ctx.strokeStyle = "#8f6545";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-34, -18, 68, 36, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing crucible funnel
+    ctx.fillStyle = "#ff7b24";
+    ctx.beginPath();
+    ctx.roundRect(-20, -6, 40, 16, 4);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Cable
+    ctx.strokeStyle = "#d8c3b0";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(trolley.x, rY + 18);
+    ctx.lineTo(bob.x, bob.y);
+    ctx.stroke();
+
+    // Magnetic Bobbin
+    ctx.save();
+    ctx.translate(bob.x, bob.y);
+    ctx.rotate(trolley.angle);
+
+    // Outer spool glow
+    const bGlow = ctx.createRadialGradient(0, 0, 6, 0, 0, 34);
+    bGlow.addColorStop(0, "rgba(255, 160, 50, 0.55)");
+    bGlow.addColorStop(1, "rgba(255, 120, 20, 0)");
+    ctx.fillStyle = bGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bobbin spool body
+    ctx.fillStyle = "#c98b49";
+    ctx.strokeStyle = "#ffe09a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-14, -16, 28, 32, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flanges
+    ctx.fillStyle = "#593e2e";
+    ctx.fillRect(-19, -16, 38, 6);
+    ctx.fillRect(-19, 10, 38, 6);
+
+    // Carried ore core
+    if (trolley.carried) {
+      const ore = trolley.carried;
+      ctx.fillStyle = ore.color;
+      ctx.shadowColor = ore.glow;
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(0, 24, ore.radius * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.restore();
+  }
+
+  function drawParticlesAndPopups() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.font = "900 20px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    for (const p of popups) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (shakeTime > 0) {
+      const sx = (Math.random() - 0.5) * shakeMag * 2;
+      const sy = (Math.random() - 0.5) * shakeMag * 2;
+      ctx.translate(sx, sy);
+    }
+
+    drawFoundryBackground();
+    drawItems();
+    drawTrolleyAndBobbin();
+    drawParticlesAndPopups();
+
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
