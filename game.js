@@ -128,16 +128,21 @@
   let shift = 1;
   let charge = 0;
   let chargeGoal = 100;
-  let timeLeft = 60;
-  let lives = 3;
+  let timeLeft = 120;
+  let lives = 5;
   let coresDelivered = 0;
   let seamsCompleted = 0;
   let level2Seams = 0;
   let level1Done = false;
   let finalChallengeDone = false;
   let currentLevel = 1;
-  const spoolMax = 6;
+  const spoolMax = 15;
   let spoolThread = spoolMax;
+
+  const FUNNY_QUIPS = ["YUM! +", "SHINY! +", "CHA-CHING! +", "OOOH! +", "CRISPY! +", "BOSS MOVE! +"];
+  function funnyQuip(points) {
+    return FUNNY_QUIPS[Math.floor(Math.random() * FUNNY_QUIPS.length)] + points;
+  }
   let shakeTime = 0;
   let shakeMag = 0;
   let hitStop = 0;
@@ -274,8 +279,8 @@
 
   function getPatternTimeLimit(pat) {
     const complex = pat.edges.length >= 5;
-    if (currentLevel >= 2) return complex ? 28 : 20;
-    return complex ? 35 : 25;
+    if (currentLevel >= 2) return complex ? 65 : 55;
+    return complex ? 75 : 60;
   }
 
   function currentPattern() {
@@ -313,7 +318,7 @@
     triggerShake(7, 0.28);
     playShiftUp();
     addParticles(sc.x, sc.y, "#ffd166", 32, 260, 0.7);
-    addPopup(sc.x, sc.y - sc.r - 22, `SEAM COMPLETE! +${bonus}`, "#ffd166");
+    addPopup(sc.x, sc.y - sc.r - 22, `FANCY SEAM! +${bonus}`, "#ffd166");
 
     // Advance to next seam pattern
     patternIndex = (patternIndex + 1) % SEAM_PATTERNS.length;
@@ -357,7 +362,7 @@
 
   function checkLevel1Complete() {
     if (level1Done || mode !== "playing") return;
-    if (seamsCompleted >= 1 && coresDelivered >= 3) {
+    if (seamsCompleted >= 1 || coresDelivered >= 2) {
       level1Done = true;
       mode = "levelcomplete";
       if (score > bestScore) {
@@ -479,8 +484,8 @@
     const vx = fromLeft ? speedBase : -speedBase;
     const x = fromLeft ? -40 : W + 40;
 
-    const slagChance = Math.min(0.45, 0.18 + shift * 0.03 + (currentLevel >= 2 ? 0.08 : 0));
-    const threadChance = 0.24;
+    const slagChance = Math.min(0.16, 0.08 + shift * 0.015 + (currentLevel >= 2 ? 0.04 : 0));
+    const threadChance = 0.32;
     const roll = Math.random();
     if (roll < slagChance) {
       items.push({
@@ -580,7 +585,7 @@
       hudSpool.textContent = `${spoolThread}/${spoolMax}`;
       hudSpool.style.color = spoolThread === 0 ? "#ff5e57" : spoolThread <= 2 ? "#ff9c2a" : "#ffd166";
     }
-    hudLives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 3 - lives));
+    hudLives.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 5 - lives));
   }
 
   function startGame() {
@@ -591,8 +596,8 @@
     shift = 1;
     charge = 0;
     chargeGoal = 100;
-    timeLeft = 60;
-    lives = 3;
+    timeLeft = 120;
+    lives = 5;
     coresDelivered = 0;
     seamsCompleted = 0;
     level2Seams = 0;
@@ -657,8 +662,8 @@
       level2Seams = 0;
       mode = "playing";
       shift = Math.max(2, shift);
-      timeLeft = 60;
-      crustTimer = 1.4;
+      timeLeft = 120;
+      crustTimer = 2.6;
       slagCrusts = [];
       items = [];
       initAuxBobbins();
@@ -974,10 +979,11 @@
     // Player jump & gravity
     const floorY = catwalkY();
     if (keys.up && player.grounded) {
-      player.vy = -520;
+      player.vy = -560;
       player.grounded = false;
       addParticles(player.x, floorY, "#ffae42", 8, 120, 0.35);
-      playTone(210, 390, 0.1, "triangle", 0.06);
+      addPopup(player.x, player.y - 54, "BOING!", "#ffe066");
+      playTone(210, 440, 0.12, "triangle", 0.06);
     }
     player.vy += 1350 * dt;
     player.y += player.vy * dt;
@@ -993,19 +999,19 @@
     crustTimer -= dt;
     if (crustTimer <= 0) {
       const fromLeft = Math.random() < 0.5;
-      const spd = 110 + shift * 18 + (currentLevel >= 2 ? 55 : 0) + Math.random() * 55;
+      const spd = 65 + shift * 10 + (currentLevel >= 2 ? 25 : 0) + Math.random() * 35;
       slagCrusts.push({
         x: fromLeft ? -48 : W + 48,
         y: floorY,
-        w: 38 + Math.random() * 18,
-        h: 22 + Math.random() * 8,
+        w: 36 + Math.random() * 14,
+        h: 20 + Math.random() * 6,
         vx: fromLeft ? spd : -spd,
         cool: 0, // 0 = hot, 1 = cooled dark crust
-        bouncer: Math.random() < (currentLevel >= 2 ? 0.55 : 0.35),
+        bouncer: Math.random() < (currentLevel >= 2 ? 0.35 : 0.2),
         phase: Math.random() * Math.PI * 2,
       });
-      const baseCrust = currentLevel >= 2 ? 1.35 : 1.8;
-      crustTimer = Math.max(baseCrust, 3.6 - shift * 0.25) + Math.random() * 1.0;
+      const baseCrust = currentLevel >= 2 ? 3.2 : 4.2;
+      crustTimer = baseCrust + Math.random() * 1.4;
     }
 
     for (let i = slagCrusts.length - 1; i >= 0; i--) {
@@ -1119,7 +1125,7 @@
       coresDelivered += 1;
       trolley.flash = 0.25;
       addParticles(bob.x, railY() + 18, ore.glow, 20, 220, 0.55);
-      addPopup(bob.x, railY() + 26, `+${gained}`, ore.color);
+      addPopup(bob.x, railY() + 26, funnyQuip(gained), ore.color);
       playPour(combo);
       combo = Math.min(8, combo + 1);
 
