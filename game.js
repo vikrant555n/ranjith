@@ -173,6 +173,7 @@
     dripTimer: 0.8,
     hitCooldown: 0,
     flash: 0,
+    woundThreads: [], // colours wound around the central bobbin
   };
 
   function slagCorePos() {
@@ -183,6 +184,15 @@
   function railY() { return Math.max(88, H * 0.14); }
   function pitTopY() { return H * 0.56; }
   function lavaY() { return H - Math.max(54, H * 0.085); }
+
+  // Coloured thread types
+  const THREAD_COLORS = [
+    { name: "CRIMSON", color: "#ff5e7e", glow: "#ff2a5f" },
+    { name: "EMERALD", color: "#38d9a9", glow: "#12b886" },
+    { name: "COBALT",  color: "#68d8ff", glow: "#0099ff" },
+    { name: "VIOLET",  color: "#c77dff", glow: "#9d4edd" },
+    { name: "GOLD",    color: "#ffe066", glow: "#ffae00" },
+  ];
 
   // Item types
   const ORE_TYPES = [
@@ -229,7 +239,9 @@
     const x = fromLeft ? -40 : W + 40;
 
     const slagChance = Math.min(0.36, 0.18 + shift * 0.03);
-    if (Math.random() < slagChance) {
+    const threadChance = 0.24;
+    const roll = Math.random();
+    if (roll < slagChance) {
       items.push({
         kind: "slag",
         color: "#2b1c1a",
@@ -237,6 +249,22 @@
         points: 0,
         charge: 0,
         radius: 21,
+        x,
+        y,
+        vx,
+        lane,
+        wobble: Math.random() * Math.PI * 2,
+      });
+    } else if (roll < slagChance + threadChance) {
+      const th = THREAD_COLORS[Math.floor(Math.random() * THREAD_COLORS.length)];
+      items.push({
+        kind: "thread",
+        name: th.name,
+        color: th.color,
+        glow: th.glow,
+        points: 150,
+        charge: 18,
+        radius: 17,
         x,
         y,
         vx,
@@ -332,6 +360,7 @@
     trolley.angVel = 0;
     trolley.carried = null;
     trolley.flash = 0;
+    slagCore.woundThreads = [];
 
     player.x = W * 0.5;
     player.y = catwalkY();
@@ -576,19 +605,36 @@
 
     const bob = getBobbinPos();
 
-    // Superheat bonus when the crane bobbin passes through the central molten-slag bobbin
-    if (slagCore.hitCooldown <= 0 && trolley.cableLen > trolley.minLen + 14) {
+    // Superheat bonus / wind thread onto the central molten-slag bobbin
+    if (trolley.cableLen > trolley.minLen + 14) {
       const sc = slagCorePos();
       const sdx = bob.x - sc.x;
       const sdy = bob.y - sc.y;
       if (sdx * sdx + sdy * sdy <= (sc.r + trolley.bobbinRadius) * (sc.r + trolley.bobbinRadius)) {
-        slagCore.hitCooldown = 1.6;
-        slagCore.flash = 0.4;
-        const bonus = 50 * combo;
-        score += bonus;
-        addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
-        addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
-        playTone(220, 480, 0.16, "sawtooth", 0.06);
+        if (trolley.carried && trolley.carried.kind === "thread") {
+          const th = trolley.carried;
+          trolley.carried = null;
+          slagCore.woundThreads.push(th.color);
+          if (slagCore.woundThreads.length > 7) slagCore.woundThreads.shift();
+          slagCore.flash = 0.5;
+          const bonus = th.points * combo;
+          score += bonus;
+          charge += th.charge;
+          coresDelivered += 1;
+          addParticles(sc.x, sc.y, th.color, 24, 240, 0.6);
+          addPopup(sc.x, sc.y - sc.r - 12, `WOUND ${th.name} +${bonus}`, th.color);
+          playPour(combo);
+          combo = Math.min(8, combo + 1);
+          updateHUD();
+        } else if (slagCore.hitCooldown <= 0) {
+          slagCore.hitCooldown = 1.6;
+          slagCore.flash = 0.4;
+          const bonus = 50 * combo;
+          score += bonus;
+          addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
+          addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
+          playTone(220, 480, 0.16, "sawtooth", 0.06);
+        }
       }
     }
 
@@ -795,6 +841,29 @@
         ctx.moveTo(-7, -7); ctx.lineTo(7, 7);
         ctx.moveTo(7, -7); ctx.lineTo(-7, 7);
         ctx.stroke();
+      } else if (it.kind === "thread") {
+        // Coloured thread spool ribbon
+        const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, it.radius + 16);
+        glow.addColorStop(0, it.glow);
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius + 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = it.color;
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(0, 0, it.radius - 4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-it.radius - 6, Math.sin(it.wobble) * 5);
+        ctx.quadraticCurveTo(-4, -8, it.radius + 6, -Math.sin(it.wobble) * 5);
+        ctx.stroke();
       } else {
         // Glowing ore core
         const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, it.radius + 18);
@@ -825,19 +894,36 @@
     const rY = railY();
     const bob = getBobbinPos();
 
-    // Superheat bonus when the crane bobbin passes through the central molten-slag bobbin
-    if (slagCore.hitCooldown <= 0 && trolley.cableLen > trolley.minLen + 14) {
+    // Superheat bonus / wind thread onto the central molten-slag bobbin
+    if (trolley.cableLen > trolley.minLen + 14) {
       const sc = slagCorePos();
       const sdx = bob.x - sc.x;
       const sdy = bob.y - sc.y;
       if (sdx * sdx + sdy * sdy <= (sc.r + trolley.bobbinRadius) * (sc.r + trolley.bobbinRadius)) {
-        slagCore.hitCooldown = 1.6;
-        slagCore.flash = 0.4;
-        const bonus = 50 * combo;
-        score += bonus;
-        addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
-        addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
-        playTone(220, 480, 0.16, "sawtooth", 0.06);
+        if (trolley.carried && trolley.carried.kind === "thread") {
+          const th = trolley.carried;
+          trolley.carried = null;
+          slagCore.woundThreads.push(th.color);
+          if (slagCore.woundThreads.length > 7) slagCore.woundThreads.shift();
+          slagCore.flash = 0.5;
+          const bonus = th.points * combo;
+          score += bonus;
+          charge += th.charge;
+          coresDelivered += 1;
+          addParticles(sc.x, sc.y, th.color, 24, 240, 0.6);
+          addPopup(sc.x, sc.y - sc.r - 12, `WOUND ${th.name} +${bonus}`, th.color);
+          playPour(combo);
+          combo = Math.min(8, combo + 1);
+          updateHUD();
+        } else if (slagCore.hitCooldown <= 0) {
+          slagCore.hitCooldown = 1.6;
+          slagCore.flash = 0.4;
+          const bonus = 50 * combo;
+          score += bonus;
+          addParticles(sc.x, sc.y, "#ff9c2a", 18, 210, 0.5);
+          addPopup(sc.x, sc.y - sc.r - 8, `SLAG BOOST +${bonus}`, "#ffd166");
+          playTone(220, 480, 0.16, "sawtooth", 0.06);
+        }
       }
     }
 
@@ -975,20 +1061,31 @@
     ctx.arc(0, 0, sc.r - 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glowing slag coil bands
+    // Glowing slag coil bands + player-wound coloured threads
     ctx.lineCap = "round";
     for (let i = -3; i <= 3; i++) {
       const cy = i * 8;
       const halfW = Math.sqrt(Math.max(0, (sc.r - 10) * (sc.r - 10) - cy * cy));
-      ctx.strokeStyle = i % 2 === 0
-        ? `rgba(255, 210, 90, ${0.75 + 0.25 * pulse})`
-        : `rgba(255, 95, 25, ${0.85})`;
-      ctx.lineWidth = 4.5;
+      const bandIdx = i + 3;
+      const woundColor = slagCore.woundThreads[bandIdx];
+      if (woundColor) {
+        ctx.strokeStyle = woundColor;
+        ctx.shadowColor = woundColor;
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 6;
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = i % 2 === 0
+          ? `rgba(255, 210, 90, ${0.75 + 0.25 * pulse})`
+          : `rgba(255, 95, 25, ${0.85})`;
+        ctx.lineWidth = 4.5;
+      }
       ctx.beginPath();
       ctx.moveTo(-halfW, cy);
       ctx.lineTo(halfW, cy);
       ctx.stroke();
     }
+    ctx.shadowBlur = 0;
 
     // Left & right steel bobbin flanges
     ctx.fillStyle = "#4d3528";
