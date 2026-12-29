@@ -125,10 +125,27 @@
   let spawnTimer = 0;
 
   // Input state
-  const keys = { left: false, right: false, drop: false };
+  const keys = { left: false, right: false, up: false, drop: false };
   let pointerActive = false;
   let pointerX = W * 0.5;
   let pointerDown = false;
+
+  // Controllable Foundry Worker (Player)
+  const player = {
+    x: W * 0.5,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    w: 28,
+    h: 44,
+    facing: 1,
+    grounded: true,
+    anim: 0,
+  };
+
+  function catwalkY() {
+    return lavaY() - 14;
+  }
 
   // Trolley & Bobbin
   const trolley = {
@@ -303,6 +320,14 @@
     trolley.carried = null;
     trolley.flash = 0;
 
+    player.x = W * 0.5;
+    player.y = catwalkY();
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.grounded = true;
+    player.anim = 0;
+
     // Seed a couple of initial cores
     for (let i = 0; i < 4; i++) {
       spawnItem();
@@ -339,6 +364,10 @@
   window.addEventListener("keydown", (e) => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
     if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+    if (e.code === "ArrowUp" || e.code === "KeyW") {
+      if (mode === "playing") e.preventDefault();
+      keys.up = true;
+    }
     if (e.code === "Space" || e.code === "ArrowDown" || e.code === "KeyS") {
       if (mode === "playing") e.preventDefault();
       keys.drop = true;
@@ -356,6 +385,7 @@
   window.addEventListener("keyup", (e) => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
     if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+    if (e.code === "ArrowUp" || e.code === "KeyW") keys.up = false;
     if (e.code === "Space" || e.code === "ArrowDown" || e.code === "KeyS") keys.drop = false;
   });
 
@@ -429,6 +459,10 @@
       trolley.x = W * 0.5 + Math.sin(worldTime * 0.45) * (W * 0.18);
       trolley.cableLen = 90 + Math.sin(worldTime * 0.8) * 32;
       trolley.angle = Math.sin(worldTime * 1.1) * 0.08;
+      player.x = trolley.x;
+      player.y = catwalkY();
+      player.facing = Math.cos(worldTime * 0.45) >= 0 ? 1 : -1;
+      player.anim += dt * 4;
       return;
     }
 
@@ -441,25 +475,50 @@
       return;
     }
 
-    // Trolley horizontal movement
-    const margin = 56;
-    const maxSpeed = 520;
+    // Player horizontal movement along foundry catwalk
+    const margin = 44;
+    const playerMaxSpeed = 420;
     let moveDir = 0;
     if (keys.left) moveDir -= 1;
     if (keys.right) moveDir += 1;
 
     if (moveDir !== 0) {
       pointerActive = false;
-      trolley.vx += moveDir * 2400 * dt;
+      player.vx += moveDir * 2400 * dt;
+      player.facing = moveDir;
     } else if (pointerActive) {
-      const dx = pointerX - trolley.x;
-      trolley.vx += Math.max(-2400, Math.min(2400, dx * 12)) * dt;
+      const dx = pointerX - player.x;
+      player.vx += Math.max(-2400, Math.min(2400, dx * 12)) * dt;
+      if (Math.abs(dx) > 6) player.facing = dx >= 0 ? 1 : -1;
     }
-    trolley.vx *= Math.pow(0.0025, dt);
-    trolley.vx = Math.max(-maxSpeed, Math.min(maxSpeed, trolley.vx));
+    player.vx *= Math.pow(0.002, dt);
+    player.vx = Math.max(-playerMaxSpeed, Math.min(playerMaxSpeed, player.vx));
+    player.x += player.vx * dt;
+    if (player.x < margin) { player.x = margin; player.vx = 0; }
+    if (player.x > W - margin) { player.x = W - margin; player.vx = 0; }
+
+    // Player jump & gravity
+    const floorY = catwalkY();
+    if (keys.up && player.grounded) {
+      player.vy = -520;
+      player.grounded = false;
+      addParticles(player.x, floorY, "#ffae42", 8, 120, 0.35);
+      playTone(210, 390, 0.1, "triangle", 0.06);
+    }
+    player.vy += 1350 * dt;
+    player.y += player.vy * dt;
+    if (player.y >= floorY) {
+      player.y = floorY;
+      player.vy = 0;
+      player.grounded = true;
+    }
+    player.anim += dt * (Math.abs(player.vx) > 20 ? Math.abs(player.vx) * 0.032 : 2.2);
+
+    // Overhead trolley smoothly tracks above the player
+    const txDiff = player.x - trolley.x;
+    trolley.vx = txDiff * 7.5;
     trolley.x += trolley.vx * dt;
-    if (trolley.x < margin) { trolley.x = margin; trolley.vx = 0; }
-    if (trolley.x > W - margin) { trolley.x = W - margin; trolley.vx = 0; }
+    trolley.x = Math.max(56, Math.min(W - 56, trolley.x));
 
     // Pendulum physics
     const accelInfluence = -trolley.vx * 0.00055;
@@ -615,6 +674,17 @@
     ctx.fillRect(0, rY - 12, W, 4);
     ctx.fillStyle = "#3d2b21";
     ctx.fillRect(0, rY + 8, W, 4);
+
+    // Steel grated catwalk bridge for the player
+    const cY = catwalkY();
+    ctx.fillStyle = "#261a14";
+    ctx.fillRect(0, cY, W, 10);
+    ctx.fillStyle = "#6e4e3a";
+    ctx.fillRect(0, cY, W, 2.5);
+    ctx.fillStyle = "#453024";
+    for (let gx = 0; gx < W; gx += 32) {
+      ctx.fillRect(gx, cY + 2, 16, 4);
+    }
 
     // Molten lava river at bottom
     const lY = lavaY();
@@ -785,6 +855,86 @@
     ctx.restore();
   }
 
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.scale(player.facing, 1);
+
+    const running = Math.abs(player.vx) > 20 && player.grounded;
+    const stride = running ? Math.sin(player.anim) * 7 : 0;
+    const bob = running ? Math.abs(Math.cos(player.anim)) * 2.5 : Math.sin(player.anim) * 1;
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 15, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Boots / Legs
+    ctx.strokeStyle = "#2e211b";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-4, -14 - bob);
+    ctx.lineTo(-4 + stride, -2);
+    ctx.moveTo(4, -14 - bob);
+    ctx.lineTo(4 - stride, -2);
+    ctx.stroke();
+
+    // Foundry suit torso
+    ctx.fillStyle = "#d96b27";
+    ctx.strokeStyle = "#3b2316";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-11, -34 - bob, 22, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Reflective chest strap
+    ctx.fillStyle = "#ffd166";
+    ctx.fillRect(-10, -25 - bob, 20, 4);
+
+    // Remote controller arm
+    ctx.strokeStyle = "#c95b1e";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(8, -28 - bob);
+    ctx.lineTo(17, -26 - bob);
+    ctx.stroke();
+    if (keys.drop || pointerDown) {
+      ctx.fillStyle = "#ffd166";
+      ctx.shadowColor = "#ff9c2a";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(19, -28 - bob, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    // Hardhat helmet
+    ctx.fillStyle = "#f2c14e";
+    ctx.strokeStyle = "#5c3d14";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -40 - bob, 11, Math.PI, 0);
+    ctx.lineTo(13, -38 - bob);
+    ctx.lineTo(-13, -38 - bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing visor
+    ctx.fillStyle = "#7fe9ff";
+    ctx.shadowColor = "#38cfff";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.roundRect(1, -40 - bob, 9, 5, 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+  }
+
   function drawParticlesAndPopups() {
     for (const p of particles) {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -816,6 +966,7 @@
     drawFoundryBackground();
     drawItems();
     drawTrolleyAndBobbin();
+    drawPlayer();
     drawParticlesAndPopups();
 
     ctx.restore();
