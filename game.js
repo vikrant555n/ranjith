@@ -127,6 +127,7 @@
   let coresDelivered = 0;
   let seamsCompleted = 0;
   let level1Done = false;
+  let currentLevel = 1;
   const spoolMax = 8;
   let spoolThread = spoolMax;
   let shakeTime = 0;
@@ -387,11 +388,11 @@
     const laneSpacing = Math.max(58, (lavaY() - pitTopY() - 56) / laneCount);
     const y = pitTopY() + 26 + lane * laneSpacing;
     const fromLeft = Math.random() < 0.5;
-    const speedBase = 85 + shift * 22 + Math.random() * 65;
+    const speedBase = 85 + shift * 22 + (currentLevel >= 2 ? 45 : 0) + Math.random() * 65;
     const vx = fromLeft ? speedBase : -speedBase;
     const x = fromLeft ? -40 : W + 40;
 
-    const slagChance = Math.min(0.36, 0.18 + shift * 0.03);
+    const slagChance = Math.min(0.45, 0.18 + shift * 0.03 + (currentLevel >= 2 ? 0.08 : 0));
     const threadChance = 0.24;
     const roll = Math.random();
     if (roll < slagChance) {
@@ -508,6 +509,7 @@
     coresDelivered = 0;
     seamsCompleted = 0;
     level1Done = false;
+    currentLevel = 1;
     spoolThread = spoolMax;
     spawnTimer = 0.3;
     items = [];
@@ -551,11 +553,19 @@
 
   if (btnContinue) {
     btnContinue.addEventListener("click", () => {
+      currentLevel = 2;
       mode = "playing";
-      timeLeft += 20;
+      shift = Math.max(2, shift);
+      timeLeft = 60;
+      crustTimer = 1.4;
+      slagCrusts = [];
+      items = [];
       overlayLevelComplete.classList.add("hidden");
       hud.classList.remove("hidden");
       updateHUD();
+      showShiftBanner("LEVEL 2 — INFERNO FOUNDRY");
+      triggerShake(8, 0.35);
+      playShiftUp();
     });
   }
 
@@ -825,7 +835,7 @@
     crustTimer -= dt;
     if (crustTimer <= 0) {
       const fromLeft = Math.random() < 0.5;
-      const spd = 110 + shift * 18 + Math.random() * 55;
+      const spd = 110 + shift * 18 + (currentLevel >= 2 ? 55 : 0) + Math.random() * 55;
       slagCrusts.push({
         x: fromLeft ? -48 : W + 48,
         y: floorY,
@@ -834,7 +844,8 @@
         vx: fromLeft ? spd : -spd,
         cool: 0, // 0 = hot, 1 = cooled dark crust
       });
-      crustTimer = Math.max(1.8, 3.6 - shift * 0.25) + Math.random() * 1.2;
+      const baseCrust = currentLevel >= 2 ? 1.35 : 1.8;
+      crustTimer = Math.max(baseCrust, 3.6 - shift * 0.25) + Math.random() * 1.0;
     }
 
     for (let i = slagCrusts.length - 1; i >= 0; i--) {
@@ -1020,12 +1031,20 @@
 
   // Rendering
   function drawFoundryBackground() {
-    // Deep furnace wall gradient
+    const isLv2 = currentLevel >= 2;
+    // Deep furnace wall gradient (Level 2 = Crimson Inferno)
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, "#140b08");
-    bgGrad.addColorStop(0.45, "#26120a");
-    bgGrad.addColorStop(0.82, "#4a1b0c");
-    bgGrad.addColorStop(1, "#7d2608");
+    if (isLv2) {
+      bgGrad.addColorStop(0, "#12060c");
+      bgGrad.addColorStop(0.42, "#380d14");
+      bgGrad.addColorStop(0.8, "#6e1912");
+      bgGrad.addColorStop(1, "#a8240b");
+    } else {
+      bgGrad.addColorStop(0, "#140b08");
+      bgGrad.addColorStop(0.45, "#26120a");
+      bgGrad.addColorStop(0.82, "#4a1b0c");
+      bgGrad.addColorStop(1, "#7d2608");
+    }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
