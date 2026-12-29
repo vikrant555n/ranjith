@@ -261,6 +261,13 @@
     { name: "HEXAGRAM",    edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]] },
   ];
   let patternIndex = 0;
+  let patternTimeLeft = 25;
+
+  function getPatternTimeLimit(pat) {
+    const complex = pat.edges.length >= 5;
+    if (currentLevel >= 2) return complex ? 28 : 20;
+    return complex ? 35 : 25;
+  }
 
   function currentPattern() {
     return SEAM_PATTERNS[patternIndex % SEAM_PATTERNS.length];
@@ -300,6 +307,7 @@
 
     // Advance to next seam pattern
     patternIndex = (patternIndex + 1) % SEAM_PATTERNS.length;
+    patternTimeLeft = getPatternTimeLimit(currentPattern());
     spoolThread = Math.min(spoolMax, spoolThread + 2);
     threadLinks = [];
     selectedPoint = null;
@@ -565,6 +573,7 @@
     trolley.flash = 0;
     slagCore.woundThreads = [];
     patternIndex = 0;
+    patternTimeLeft = getPatternTimeLimit(currentPattern());
     initThreadPoints();
     initAuxBobbins();
 
@@ -864,6 +873,25 @@
       updateHUD();
       endGame("time");
       return;
+    }
+
+    // Seam pattern countdown timer
+    patternTimeLeft -= dt;
+    if (patternTimeLeft <= 0) {
+      const sc = slagCorePos();
+      threadLinks = [];
+      selectedPoint = null;
+      combo = 1;
+      lives -= 1;
+      triggerShake(9, 0.3);
+      playExplosion();
+      addPopup(sc.x, sc.y - 160, "SEAM TIMEOUT!", "#ff5e57");
+      patternTimeLeft = getPatternTimeLimit(currentPattern());
+      updateHUD();
+      if (lives <= 0) {
+        endGame("hull");
+        return;
+      }
     }
 
     // Player horizontal movement along foundry catwalk
@@ -1671,20 +1699,22 @@
     }
     ctx.setLineDash([]);
 
-    // Seam pattern label badge above the bobbin ring
+    // Seam pattern label & countdown timer badge above the bobbin ring
     const sc = slagCorePos();
     const prog = getPatternProgress();
+    const pSec = Math.max(0, Math.ceil(patternTimeLeft));
+    const urgent = pSec <= 5;
     ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(20, 12, 8, 0.8)";
+    ctx.fillStyle = "rgba(20, 12, 8, 0.85)";
     ctx.beginPath();
-    ctx.roundRect(sc.x - 92, sc.y - 150, 184, 24, 12);
+    ctx.roundRect(sc.x - 118, sc.y - 150, 236, 24, 12);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255, 209, 102, 0.55)";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = urgent ? "#ff5e57" : "rgba(255, 209, 102, 0.55)";
+    ctx.lineWidth = urgent ? 2 : 1.5;
     ctx.stroke();
-    ctx.fillStyle = "#ffe066";
-    ctx.fillText(`SEAM: ${prog.name} (${prog.done}/${prog.total})`, sc.x, sc.y - 134);
+    ctx.fillStyle = urgent ? "#ff6b60" : pSec <= 10 ? "#ff9c2a" : "#ffe066";
+    ctx.fillText(`SEAM: ${prog.name} (${prog.done}/${prog.total}) • ${pSec}s`, sc.x, sc.y - 134);
 
     // Connected thread lines
     for (const l of threadLinks) {
