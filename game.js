@@ -190,6 +190,31 @@
     woundThreads: [], // colours wound around the central bobbin
   };
 
+  // Two auxiliary bobbin mechanisms requiring separate thread connections
+  let auxBobbins = [];
+  function initAuxBobbins() {
+    auxBobbins = [
+      { id: "left",  label: "L-BOBBIN", offsetX: -320, color: "#38d9a9", connected: false, linkFrom: null },
+      { id: "right", label: "R-BOBBIN", offsetX:  320, color: "#68d8ff", connected: false, linkFrom: null },
+    ];
+  }
+
+  function getAuxBobbinPos(ab) {
+    const sc = slagCorePos();
+    const clampedOffset = Math.max(-W * 0.38, Math.min(W * 0.38, ab.offsetX));
+    return { x: sc.x + clampedOffset, y: sc.y, r: 30 };
+  }
+
+  function findAuxBobbinAt(mx, my) {
+    for (const ab of auxBobbins) {
+      const pos = getAuxBobbinPos(ab);
+      const dx = mx - pos.x;
+      const dy = my - pos.y;
+      if (dx * dx + dy * dy <= (pos.r + 10) * (pos.r + 10)) return ab;
+    }
+    return null;
+  }
+
   // Mirror panels & 45-degree rotary switch
   let mirrorAngleDeg = 0; // target angle in degrees (multiples of 45)
   let mirrorDisplayAngle = 0; // smoothed angle in radians
@@ -381,6 +406,7 @@
   }
   initEmbers();
   initThreadPoints();
+  initAuxBobbins();
 
   function spawnItem() {
     const laneCount = 3;
@@ -527,6 +553,7 @@
     slagCore.woundThreads = [];
     patternIndex = 0;
     initThreadPoints();
+    initAuxBobbins();
 
     player.x = W * 0.5;
     player.y = catwalkY();
@@ -637,6 +664,34 @@
       const swDy = e.clientY - sw.y;
       if (swDx * swDx + swDy * swDy <= (sw.r + 8) * (sw.r + 8)) {
         rotateMirrors45();
+        return;
+      }
+
+      // Check clicking an auxiliary bobbin to connect a separate thread from selectedPoint
+      const hitAux = findAuxBobbinAt(e.clientX, e.clientY);
+      if (hitAux && selectedPoint) {
+        if (!hitAux.connected) {
+          if (spoolThread <= 0) {
+            const ap = getAuxBobbinPos(hitAux);
+            addPopup(ap.x, ap.y - 36, "SPOOL EMPTY!", "#ff5e57");
+            playTone(150, 90, 0.14, "square", 0.08);
+            selectedPoint = null;
+            return;
+          }
+          spoolThread = Math.max(0, spoolThread - 1);
+          hitAux.connected = true;
+          hitAux.linkFrom = selectedPoint.id;
+          const bonus = 300 * combo;
+          score += bonus;
+          charge += 20;
+          combo = Math.min(8, combo + 1);
+          const ap = getAuxBobbinPos(hitAux);
+          addParticles(ap.x, ap.y, hitAux.color, 22, 220, 0.55);
+          addPopup(ap.x, ap.y - 38, `${hitAux.label} LINKED +${bonus}`, hitAux.color);
+          playPour(combo);
+          updateHUD();
+        }
+        selectedPoint = null;
         return;
       }
 
@@ -1426,6 +1481,69 @@
     ctx.restore();
   }
 
+  function drawAuxBobbins() {
+    for (const ab of auxBobbins) {
+      const pos = getAuxBobbinPos(ab);
+
+      // Draw separate thread connection line if linked
+      if (ab.connected && ab.linkFrom !== null && threadPoints[ab.linkFrom]) {
+        const fromPos = getThreadPointPos(threadPoints[ab.linkFrom]);
+        ctx.save();
+        ctx.strokeStyle = ab.color;
+        ctx.shadowColor = ab.color;
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(fromPos.x, fromPos.y);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+
+      // Rotating outer gear ring
+      ctx.save();
+      ctx.rotate(-slagCore.gearAngle * 1.15);
+      ctx.fillStyle = "#261a14";
+      ctx.strokeStyle = ab.connected ? ab.color : "#6e4c36";
+      ctx.lineWidth = 2;
+      const teeth = 8;
+      ctx.beginPath();
+      for (let i = 0; i < teeth * 2; i++) {
+        const a = (i / (teeth * 2)) * Math.PI * 2;
+        const r = i % 2 === 0 ? pos.r + 8 : pos.r;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Core spool
+      ctx.fillStyle = ab.connected ? ab.color : "#3a281f";
+      ctx.beginPath();
+      ctx.arc(0, 0, pos.r - 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#1c120d";
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label
+      ctx.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = ab.connected ? ab.color : "#c9a98d";
+      ctx.fillText(ab.connected ? `${ab.label} ✓` : ab.label, 0, pos.r + 22);
+
+      ctx.restore();
+    }
+  }
+
   function drawMirrorsAndSwitch() {
     const sc = slagCorePos();
     const positions = [
@@ -1746,6 +1864,7 @@
 
     drawFoundryBackground();
     drawSlagBobbinMechanism();
+    drawAuxBobbins();
     drawMirrorsAndSwitch();
     drawThreadPointsAndLinks();
     drawItems();
